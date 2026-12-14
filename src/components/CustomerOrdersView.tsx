@@ -67,6 +67,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
   // Address edit state
   const [isEditingAddress, setIsEditingAddress] = useState(false);
+  const [addressError, setAddressError] = useState('');
   const [addressForm, setAddressForm] = useState<ShippingDetails>(
     savedShippingDetails || {
       fullName: 'Pooja Sharma',
@@ -90,13 +91,14 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       !addressForm.city ||
       !addressForm.pincode
     ) {
-      alert(
+      setAddressError(
         language === 'hi'
           ? 'कृपया सभी आवश्यक फ़ील्ड भरें: नाम, फ़ोन, पता, शहर और पिन कोड।'
           : 'Please fill in required fields: Name, Phone, Address, City and PIN Code.'
       );
       return;
     }
+    setAddressError('');
     if (onUpdateShippingDetails) {
       onUpdateShippingDetails(addressForm);
     }
@@ -199,23 +201,56 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                 {/* Order Row Header */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E6D5C3]">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-sm text-[#3E2723]">
-                        {t.orderId}: #{order.trackingId}
+                        {t.orderId}: {order.orderCode || `#${order.trackingId}`}
                       </span>
                       <span
                         className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                          order.status === 'Delivered'
+                          order.status === 'Availability Issue'
+                            ? 'bg-red-50 text-red-800 border border-red-200'
+                            : order.status === 'Artisan Confirmation Required'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : order.status === 'Confirmed' || order.status === 'Production Confirmed'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : order.status === 'Delivered'
                             ? 'bg-[#F5F1EE] text-[#8B5E34] border border-[#E6D5C3]'
                             : 'bg-[#FAF9F7] text-[#8B5E34] border border-[#E6D5C3]'
                         }`}
                       >
                         {order.status}
                       </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF9F7] text-[#6D5843] border border-[#E6D5C3]">
+                        {order.paymentStatus}
+                      </span>
+                      {order.autoAccepted && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          ✓ AI Auto-Accepted
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-[#8C7355] mt-0.5">
                       {t.courierPartner}:{' '}
-                      <strong className="text-[#3E2723]">{order.courierPartner}</strong> ·{' '}
+                      <strong className="text-[#3E2723]">{order.courierPartner}</strong>
+                      {order.courierAutoAssigned && (
+                        <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          Auto-Assigned
+                        </span>
+                      )}
+                      {order.trackingId ? (
+                        <span className="ml-1.5 font-mono text-[#3E2723]">({order.trackingId})</span>
+                      ) : null}{' '}
+                      ·{' '}
+                      {order.expectedPrepText && (
+                        <span className="text-[#3E2723] font-medium">
+                          Prep: {order.expectedPrepText} ·{' '}
+                        </span>
+                      )}
+                      {!order.liveCourierEnabled && (
+                        <span className="text-[#8B5E34] font-semibold">
+                          ({language === 'hi' ? 'मैनुअल ट्रैकिंग' : 'Manual Tracking'}) ·{' '}
+                        </span>
+                      )}
                       {new Date(order.createdAt).toLocaleDateString(
                         language === 'hi' ? 'hi-IN' : 'en-IN',
                         { day: 'numeric', month: 'short', year: 'numeric' }
@@ -261,6 +296,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                         <div className="truncate">
                           <p className="font-semibold text-[#3E2723] truncate">{item.name}</p>
                           <p className="text-[10px] text-[#8C7355]">
+                            {item.productCode ? <span className="font-mono font-bold text-[#8B5E34]">{item.productCode} · </span> : null}
                             {language === 'hi' ? 'कारीगर' : 'By'} {item.artisanName} · {t.quantity}
                             : {item.qty}
                           </p>
@@ -297,7 +333,9 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded shrink-0">
-                      {language === 'hi' ? 'रिफंड सक्रिय' : '100% Refunded'}
+                      {order.refundStatus === 'Not Applicable' || order.cancellationDetails.refundStatus === 'Not Applicable'
+                        ? (language === 'hi' ? 'रिफंड लागू नहीं' : 'No Refund Needed')
+                        : order.refundStatus || order.cancellationDetails.refundStatus || 'Refund Pending'}
                     </span>
                   </div>
                 )}
@@ -348,7 +386,19 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
                   <div className="flex items-center gap-2">
                     {/* Cancellation Button */}
-                    {(order.status === 'Order Placed' || order.status === 'Accepted by Artisan' || order.status === 'Packed & Dispatched') && onCancelOrder && (
+                    {[
+                      'Availability Check Pending',
+                      'Confirmed',
+                      'Production Confirmed',
+                      'Artisan Confirmation Required',
+                      'Availability Issue',
+                      'Payment Pending',
+                      'Preparing',
+                      'Ready for Dispatch',
+                      'Order Placed',
+                      'Accepted by Artisan',
+                      'Packed & Dispatched',
+                    ].includes(order.status) && onCancelOrder && (
                       <button
                         type="button"
                         onClick={() => setCancellingOrder(order)}
@@ -424,6 +474,12 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
           {isEditingAddress ? (
             <div className="space-y-4">
+              {addressError && (
+                <div className="p-3 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-medium flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{addressError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
                   <label className="font-bold text-[#3E2723] block mb-1">{t.fullName} *</label>

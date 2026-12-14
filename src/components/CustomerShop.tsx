@@ -1,7 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { Product, CartItem } from '../types';
+import React, { useState, useMemo, useRef } from 'react';
+import {
+  Product,
+  CartItem,
+  ProductReview,
+  Order,
+  UserActivityEvent,
+  AuthSession,
+  VisualSearchResult,
+} from '../types';
 import { ProductCard } from './ProductCard';
 import { useLanguage } from '../context/LanguageContext';
+import { buildRecommendationSections } from '../lib/recommendations';
 import {
   Sparkles,
   SlidersHorizontal,
@@ -11,9 +20,14 @@ import {
   QrCode,
   Search,
   Mic,
-  MicOff,
   Volume2,
   X,
+  Camera,
+  Heart,
+  Loader2,
+  RefreshCw,
+  ShoppingBag,
+  AlertCircle,
 } from 'lucide-react';
 
 interface CustomerShopProps {
@@ -24,7 +38,45 @@ interface CustomerShopProps {
   onSearchChange?: (query: string) => void;
   cart?: CartItem[];
   onNavigateToArtisan?: () => void;
+  wishlistIds?: string[];
+  onToggleWishlist?: (product: Product) => void;
+  reviews?: ProductReview[];
+  orders?: Order[];
+  activityEvents?: UserActivityEvent[];
+  authSession?: AuthSession | null;
+  onTrackSearch?: (query: string) => void;
 }
+
+const compressVisualQueryImage = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
+      img.onload = () => {
+        const maxDim = 900;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(reader.result as string);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
 
 export const CustomerShop: React.FC<CustomerShopProps> = ({
   products,
@@ -34,12 +86,44 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
   onSearchChange,
   cart = [],
   onNavigateToArtisan,
+  wishlistIds = [],
+  onToggleWishlist,
+  reviews = [],
+  orders = [],
+  activityEvents = [],
+  authSession,
+  onTrackSearch,
 }) => {
   const { language, t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-low' | 'price-high' | 'newest'>('featured');
   const [isListening, setIsListening] = useState(false);
   const [voiceStatusText, setVoiceStatusText] = useState('');
+  const [shopSection, setShopSection] = useState<'catalog' | 'wishlist'>('catalog');
+
+  // Visual Search State
+  const visualFileInputRef = useRef<HTMLInputElement>(null);
+  const [visualPreview, setVisualPreview] = useState<string | null>(null);
+  const [isVisualSearching, setIsVisualSearching] = useState(false);
+  const [visualError, setVisualError] = useState<string | null>(null);
+  const [visualResult, setVisualResult] = useState<VisualSearchResult | null>(null);
+
+  const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
+
+  // Rating map per productId
+  const ratingMap = useMemo(() => {
+    const map: Record<string, { avg: number; count: number }> = {};
+    const grouped: Record<string, number[]> = {};
+    reviews.forEach((r) => {
+      if (!grouped[r.productId]) grouped[r.productId] = [];
+      grouped[r.productId].push(r.rating);
+    });
+    Object.entries(grouped).forEach(([pid, vals]) => {
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      map[pid] = { avg: Math.round(avg * 10) / 10, count: vals.length };
+    });
+    return map;
+  }, [reviews]);
 
   const handleVoiceSearch = () => {
     const SpeechRecognitionAPI =
@@ -75,13 +159,15 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
         if (onSearchChange) {
           onSearchChange(transcript);
         }
+        if (onTrackSearch) onTrackSearch(transcript);
+        setShopSection('catalog');
         setVoiceStatusText(
           language === 'hi' ? `✓ खोज रहे हैं: "${transcript}"` : `✓ Searching for: "${transcript}"`
         );
         setTimeout(() => setVoiceStatusText(''), 3000);
       };
 
-      recognition.onerror = (event: any) => {
+      recognition.onerror = () => {
         setIsListening(false);
         setVoiceStatusText(
           language === 'hi'
@@ -96,7 +182,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
       };
 
       recognition.start();
-    } catch (err) {
+    } catch {
       setIsListening(false);
       setVoiceStatusText(
         language === 'hi'
@@ -105,6 +191,74 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
       );
       setTimeout(() => setVoiceStatusText(''), 3000);
     }
+  };
+
+  const handleVisualSearchUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setVisualError('Please select a JPG, PNG, or WEBP image for visual search.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setVisualError('Image size must be under 5MB.');
+      return;
+    }
+
+    setShopSection('catalog');
+    setVisualError(null);
+    setVisualResult(null);
+    setIsVisualSearching(true);
+
+    try {
+      const base64 = await compressVisualQueryImage(file);
+      setVisualPreview(base64);
+
+      const publishedCatalog = (products || [])
+        .filter((p) => p.status === 'published' && (p.quantity ?? 0) > 0)
+        .map((p) => ({
+          id: p.id,
+          productCode: p.productCode,
+          name: p.name,
+          category: p.category,
+          materials: p.materials,
+          color: p.color,
+          craftTechnique: p.craftTechnique,
+          descriptionEnglish: p.descriptionEnglish,
+          tags: p.tags,
+          price: p.price,
+        }));
+
+      const res = await fetch('/api/gemini/visual-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64,
+          catalog: publishedCatalog,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setVisualError(
+          data.error ||
+            'AI Visual Search could not analyze this photo right now. Please ensure GEMINI_API_KEY is configured.'
+        );
+        return;
+      }
+      setVisualResult(data);
+    } catch (err: any) {
+      setVisualError(err?.message || 'Visual search failed. Please try another photo.');
+    } finally {
+      setIsVisualSearching(false);
+    }
+  };
+
+  const clearVisualSearch = () => {
+    setVisualPreview(null);
+    setVisualResult(null);
+    setVisualError(null);
   };
 
   const categoryOptions = [
@@ -127,11 +281,12 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
       const q = searchQuery.toLowerCase();
       const matchSearch =
         (p.name && p.name.toLowerCase().includes(q)) ||
+        (p.productCode && p.productCode.toLowerCase().includes(q)) ||
         (p.category && p.category.toLowerCase().includes(q)) ||
         (p.artisanName && p.artisanName.toLowerCase().includes(q)) ||
         (p.descriptionHindi && p.descriptionHindi.includes(searchQuery)) ||
         (p.descriptionEnglish && p.descriptionEnglish.toLowerCase().includes(q)) ||
-        (Array.isArray(p.tags) && p.tags.some((t) => typeof t === 'string' && t.toLowerCase().includes(q)));
+        (Array.isArray(p.tags) && p.tags.some((tg) => typeof tg === 'string' && tg.toLowerCase().includes(q)));
 
       return matchCat && Boolean(matchSearch);
     })
@@ -144,17 +299,56 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
       return (Number(b?.views) || 0) - (Number(a?.views) || 0);
     });
 
+  const wishlistedProducts = useMemo(
+    () => (products || []).filter((p) => wishlistSet.has(p.id)),
+    [products, wishlistSet]
+  );
+
+  const visualMatches = useMemo(() => {
+    if (!visualResult?.matches) return [];
+    const byId = new Map((products || []).map((p) => [p.id, p]));
+    return visualResult.matches
+      .map((m) => {
+        const prod = byId.get(m.productId);
+        if (!prod || prod.status !== 'published') return null;
+        return { product: prod, score: m.score, reason: m.reason };
+      })
+      .filter((x): x is { product: Product; score: number; reason: string } => Boolean(x));
+  }, [visualResult, products]);
+
+  const recommendationSections = useMemo(
+    () =>
+      buildRecommendationSections(
+        products || [],
+        activityEvents,
+        wishlistIds,
+        orders,
+        authSession?.userId
+      ),
+    [products, activityEvents, wishlistIds, orders, authSession?.userId]
+  );
+
+  const showPersonalizedShelves =
+    shopSection === 'catalog' &&
+    selectedCategory === 'All' &&
+    !searchQuery.trim() &&
+    !visualPreview &&
+    recommendationSections.length > 0;
+
   // Calculate cart qty map for fast lookup
   const cartQtyMap: Record<string, number> = {};
   cart.forEach((item) => {
     cartQtyMap[item.product.id] = (cartQtyMap[item.product.id] || 0) + item.quantity;
   });
 
+  const handleToggleHeart = (_e: React.MouseEvent, product: Product) => {
+    if (onToggleWishlist) onToggleWishlist(product);
+  };
+
   return (
     <div className="space-y-8">
       {/* Editorial Heritage Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#3E2723] via-[#5C3818] to-[#8B5E34] text-white p-8 sm:p-12 shadow-xl border border-[#E6D5C3]/30">
-        {/* Subtle decorative motif pattern */}
         <div className="absolute right-0 top-0 bottom-0 w-1/3 opacity-15 pointer-events-none flex items-center justify-center text-9xl">
           🌸
         </div>
@@ -168,9 +362,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
             {t.heroTitle}
           </h1>
 
-          <p className="text-sm text-[#F8F5F2] leading-relaxed max-w-xl">
-            {t.heroSubtitle}
-          </p>
+          <p className="text-sm text-[#F8F5F2] leading-relaxed max-w-xl">{t.heroSubtitle}</p>
 
           <div className="flex flex-wrap items-center gap-4 pt-2 text-xs text-[#F8F5F2]">
             <span className="flex items-center gap-1.5 bg-black/25 px-3 py-1.5 rounded-xl border border-white/10">
@@ -186,33 +378,64 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
         </div>
       </div>
 
-      {/* Customer Portal Search & Voice Assistant Search Bar */}
+      {/* Customer Portal Search, Voice Assistant & AI Visual Product Search Bar */}
       <div className="bg-white border border-[#E6D5C3] p-4 rounded-3xl shadow-xs space-y-3">
-        <div className="flex items-center gap-3">
-          <div className="relative flex-1">
+        <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+          <div className="relative flex-1 w-full">
             <Search className="absolute left-4 top-3.5 w-4 h-4 text-[#8C7355]" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => onSearchChange && onSearchChange(e.target.value)}
+              onChange={(e) => {
+                setShopSection('catalog');
+                if (onSearchChange) onSearchChange(e.target.value);
+              }}
+              onBlur={() => {
+                if (searchQuery.trim().length >= 2 && onTrackSearch) {
+                  onTrackSearch(searchQuery.trim());
+                }
+              }}
               placeholder={
                 language === 'hi'
-                  ? 'हस्तशिल्प, शिल्पकार, शहर या सामग्री खोजें (या माइक दबाकर बोलें)...'
-                  : 'Search handicrafts, artisans, craft categories, or speak with voice...'
+                  ? 'हस्तशिल्प, शिल्पकार, शहर या सामग्री खोजें (या माइक / फ़ोटो से खोजें)...'
+                  : 'Search handicrafts, artisans, categories, or use Voice / Photo search...'
               }
-              className="w-full pl-11 pr-24 py-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs sm:text-sm text-[#3E2723] placeholder:text-[#A68B6D] focus:outline-hidden focus:ring-2 focus:ring-[#8B5E34]"
+              className="w-full pl-11 pr-32 py-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs sm:text-sm text-[#3E2723] placeholder:text-[#A68B6D] focus:outline-hidden focus:ring-2 focus:ring-[#8B5E34]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange && onSearchChange('')}
-                className="absolute right-12 top-3 p-1 text-[#8C7355] hover:text-[#3E2723]"
+                className="absolute right-24 top-3 p-1 text-[#8C7355] hover:text-[#3E2723]"
                 title="Clear search"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
-            {/* Dedicated Voice Assistant Microphone Button inside Search */}
+
+            <input
+              ref={visualFileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleVisualSearchUpload}
+              className="hidden"
+            />
+
+            {/* Visual Image Search Button */}
+            <button
+              type="button"
+              onClick={() => visualFileInputRef.current?.click()}
+              className="absolute right-12 top-2 p-2 rounded-xl bg-[#FAF9F7] hover:bg-[#F5F1EE] text-[#8B5E34] border border-[#E6D5C3] transition-all flex items-center justify-center cursor-pointer"
+              title={
+                language === 'hi'
+                  ? 'फ़ोटो से समान शिल्प खोजें (AI Visual Search)'
+                  : 'Search by Image (AI Visual Product Search)'
+              }
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+
+            {/* Voice Assistant Microphone Button */}
             <button
               type="button"
               onClick={handleVoiceSearch}
@@ -227,7 +450,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                   : 'Search with Voice Assistant (Speak)'
               }
             >
-              {isListening ? <Mic className="w-4 h-4 animate-bounce" /> : <Mic className="w-4 h-4" />}
+              <Mic className={`w-4 h-4 ${isListening ? 'animate-bounce' : ''}`} />
             </button>
           </div>
         </div>
@@ -240,127 +463,427 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
           </div>
         )}
 
-        {/* Quick Voice Suggestion Chips */}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[#8C7355] pt-1">
-          <span className="text-[11px] font-semibold">{language === 'hi' ? 'सुझाव:' : 'Voice Suggestions:'}</span>
-          {['Kala Cotton Dupatta', 'Terracotta Pot', 'Silver Jhumka', 'Madhubani Painting', 'Sheesham Tray'].map(
-            (tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onSearchChange && onSearchChange(tag)}
-                className="px-2.5 py-1 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-lg text-[11px] font-medium text-[#6D5843] transition-colors"
-              >
-                {tag}
-              </button>
-            )
-          )}
-        </div>
-      </div>
-
-      {/* Category Pills & Filters */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          {/* Categories Horizontal Scroll */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar max-w-full">
-            {categoryOptions.map((cat) => (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setSelectedCategory(cat.key)}
-                className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
-                  selectedCategory === cat.key
-                    ? 'bg-[#8B5E34] text-white shadow-xs'
-                    : 'bg-white text-[#6D5843] border border-[#E6D5C3] hover:bg-[#FAF9F7]'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Sort Dropdown */}
-          <div className="flex items-center gap-2 text-xs">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#8C7355]" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="px-3 py-2 bg-white border border-[#E6D5C3] rounded-xl text-xs font-semibold text-[#3E2723] focus:outline-hidden focus:ring-1 focus:ring-[#8B5E34]"
-            >
-              <option value="featured">{t.sortFeatured}</option>
-              <option value="price-low">{t.sortPriceLow}</option>
-              <option value="price-high">{t.sortPriceHigh}</option>
-              <option value="newest">{t.sortPopular}</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Product Grid */}
-        {filteredProducts.length === 0 ? (
-          <div className="p-16 text-center bg-white border border-[#E6D5C3] rounded-3xl space-y-4 shadow-xs">
-            <p className="text-4xl">🏺</p>
-            <h3 className="text-lg font-bold font-serif text-[#3E2723]">
-              {products.length === 0
-                ? language === 'hi'
-                  ? 'कलाकृति बाज़ार में अभी कोई उत्पाद सूचीबद्ध नहीं है।'
-                  : 'The KalaKriti marketplace catalog currently has zero products.'
-                : t.noProductsFound}
-            </h3>
-            <p className="text-xs text-[#8C7355] max-w-md mx-auto">
-              {products.length === 0
-                ? language === 'hi'
-                  ? 'कारीगर पोर्टल पर जाकर अपना नया हस्तशिल्प उत्पाद जोड़ें।'
-                  : 'All previous products have been cleared. Artisans can manually create and publish fresh handcrafted listings using the Artisan Portal.'
-                : language === 'hi'
-                ? 'फ़िल्टर साफ़ करें या कोई भिन्न कीवर्ड खोजें।'
-                : 'Try clearing filters or searching for different craft techniques.'}
-            </p>
-            <div className="flex items-center justify-center gap-3 pt-2">
-              {products.length === 0 ? (
-                onNavigateToArtisan && (
-                  <button
-                    type="button"
-                    onClick={onNavigateToArtisan}
-                    className="px-5 py-2.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs transition-colors flex items-center gap-2"
-                  >
-                    <span>{language === 'hi' ? 'कारीगर पोर्टल खोलें (+ उत्पाद जोड़ें)' : 'Open Artisan Portal (+ Add Product)'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )
-              ) : (
+        {/* Quick Voice & Visual Search Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8C7355] pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold">
+              {language === 'hi' ? 'सुझाव:' : 'Suggestions:'}
+            </span>
+            {['Kala Cotton Dupatta', 'Terracotta Pot', 'Silver Jhumka', 'Madhubani Painting', 'Sheesham Tray'].map(
+              (tag) => (
                 <button
+                  key={tag}
                   type="button"
                   onClick={() => {
-                    setSelectedCategory('All');
-                    if (onSearchChange) onSearchChange('');
+                    setShopSection('catalog');
+                    if (onSearchChange) onSearchChange(tag);
+                    if (onTrackSearch) onTrackSearch(tag);
                   }}
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs transition-colors"
+                  className="px-2.5 py-1 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-lg text-[11px] font-medium text-[#6D5843] transition-colors"
                 >
-                  {t.clearFilters}
+                  {tag}
                 </button>
-              )}
-            </div>
+              )
+            )}
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {filteredProducts.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                onClick={() => onSelectProduct(product)}
-                onAddToCart={(e) => onAddToCart(e, product)}
-                cartQty={cartQtyMap[product.id] || 0}
-              />
-            ))}
+
+          <button
+            type="button"
+            onClick={() => visualFileInputRef.current?.click()}
+            className="text-[11px] font-bold text-[#8B5E34] bg-[#FAF6F0] hover:bg-[#F5F1EE] border border-[#E6D5C3] px-3 py-1 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            {language === 'hi' ? 'फ़ोटो अपलोड कर खोजें' : 'Find Similar Craft by Photo'}
+          </button>
+        </div>
+
+        {/* AI Visual Product Search Active Panel */}
+        {(visualPreview || visualError || isVisualSearching) && (
+          <div className="mt-3 p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {visualPreview && (
+                  <img
+                    src={visualPreview}
+                    alt="Uploaded visual search reference"
+                    className="w-16 h-16 rounded-xl object-cover border border-[#E6D5C3] bg-white shrink-0"
+                  />
+                )}
+                <div>
+                  <h4 className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[#8B5E34]" />
+                    {language === 'hi' ? 'AI विज़ुअल शिल्प खोज परिणाम' : 'AI Visual Product Search'}
+                  </h4>
+                  <p className="text-[11px] text-[#6D5843] mt-0.5">
+                    {isVisualSearching
+                      ? 'Analyzing patterns, weave, natural materials, and colors against live crafts...'
+                      : visualResult?.traits?.summary || 'Uploaded image ready'}
+                  </p>
+                  {visualResult?.traits && (
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {visualResult.traits.craftType && (
+                        <span className="text-[10px] font-bold bg-white border border-[#E6D5C3] text-[#8B5E34] px-2 py-0.5 rounded-md">
+                          {visualResult.traits.craftType}
+                        </span>
+                      )}
+                      {visualResult.traits.category && (
+                        <span className="text-[10px] font-semibold bg-white border border-[#E6D5C3] text-[#3E2723] px-2 py-0.5 rounded-md">
+                          {visualResult.traits.category}
+                        </span>
+                      )}
+                      {visualResult.traits.colors?.slice(0, 3).map((c) => (
+                        <span
+                          key={c}
+                          className="text-[10px] bg-white border border-[#E6D5C3] text-[#6D5843] px-2 py-0.5 rounded-md"
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => visualFileInputRef.current?.click()}
+                  className="px-3 py-1.5 bg-white hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl text-[11px] font-bold text-[#3E2723] flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> Replace Photo
+                </button>
+                <button
+                  type="button"
+                  onClick={clearVisualSearch}
+                  className="px-3 py-1.5 bg-white hover:bg-red-50 border border-[#E6D5C3] rounded-xl text-[11px] font-bold text-[#6D5843] hover:text-red-700"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {isVisualSearching && (
+              <div className="flex items-center gap-2 text-xs text-[#8B5E34] py-4 justify-center">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Finding handcrafted matches from KalaKriti artisans...</span>
+              </div>
+            )}
+
+            {visualError && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{visualError}</span>
+              </div>
+            )}
+
+            {!isVisualSearching && !visualError && visualResult && (
+              visualMatches.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5 pt-1">
+                  {visualMatches.map(({ product, score, reason }) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onClick={() => onSelectProduct(product)}
+                      onAddToCart={(e) => onAddToCart(e, product)}
+                      cartQty={cartQtyMap[product.id] || 0}
+                      isWishlisted={wishlistSet.has(product.id)}
+                      onToggleWishlist={onToggleWishlist ? handleToggleHeart : undefined}
+                      ratingSummary={ratingMap[product.id]}
+                      similarityBadge={{ score, reason }}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="p-6 bg-white border border-[#E6D5C3] rounded-2xl text-center space-y-2">
+                  <p className="text-xs font-bold text-[#3E2723]">
+                    No direct visual matches found in current live stock.
+                  </p>
+                  <p className="text-[11px] text-[#8C7355]">
+                    Try another photo or browse the personalized craft collections below.
+                  </p>
+                </div>
+              )
+            )}
           </div>
         )}
       </div>
+
+      {/* Marketplace Catalog vs My Wishlist Switcher */}
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div className="flex items-center gap-2 bg-white border border-[#E6D5C3] p-1 rounded-2xl shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setShopSection('catalog')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              shopSection === 'catalog'
+                ? 'bg-[#8B5E34] text-white shadow-2xs'
+                : 'text-[#6D5843] hover:text-[#3E2723]'
+            }`}
+          >
+            {language === 'hi' ? 'संपूर्ण बाज़ार कैटलॉग' : 'Marketplace Catalog'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShopSection('wishlist')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              shopSection === 'wishlist'
+                ? 'bg-[#8B5E34] text-white shadow-2xs'
+                : 'text-[#6D5843] hover:text-[#3E2723]'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${shopSection === 'wishlist' ? 'fill-white' : ''}`} />
+            {language === 'hi'
+              ? `मेरी विशलिस्ट (${wishlistedProducts.length})`
+              : `My Wishlist (${wishlistedProducts.length})`}
+          </button>
+        </div>
+      </div>
+
+      {/* WISHLIST SECTION */}
+      {shopSection === 'wishlist' ? (
+        <div className="space-y-4">
+          {wishlistedProducts.length === 0 ? (
+            <div className="p-14 text-center bg-white border border-[#E6D5C3] rounded-3xl space-y-3 shadow-xs">
+              <Heart className="w-12 h-12 mx-auto text-[#8B5E34]/40" />
+              <h3 className="text-lg font-bold font-serif text-[#3E2723]">
+                {language === 'hi' ? 'आपकी विशलिस्ट अभी खाली है' : 'Your Wishlist is Empty'}
+              </h3>
+              <p className="text-xs text-[#8C7355] max-w-md mx-auto">
+                {language === 'hi'
+                  ? 'किसी भी हस्तशिल्प उत्पाद पर दिल (Heart) आइकन दबाकर उसे अपनी पसंद की सूची में सहेजें।'
+                  : 'Tap the heart icon on any handcrafted product to save your favourite creations for later.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShopSection('catalog')}
+                className="px-5 py-2.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-xs font-bold rounded-xl shadow-xs inline-flex items-center gap-1.5"
+              >
+                {language === 'hi' ? 'हस्तशिल्प देखें' : 'Browse Handicrafts'} <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {wishlistedProducts.map((product) => (
+                <div
+                  key={product.id}
+                  className="bg-white border border-[#E6D5C3] rounded-3xl p-4 flex gap-4 items-start shadow-xs hover:shadow-md transition-all"
+                >
+                  <div
+                    onClick={() => onSelectProduct(product)}
+                    className="w-24 h-24 rounded-2xl bg-[#F5F1EE] border border-[#E6D5C3] flex items-center justify-center shrink-0 overflow-hidden cursor-pointer"
+                  >
+                    {product.imageEnhanced ? (
+                      <img src={product.imageEnhanced} alt={product.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-3xl">{product.emoji}</span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4
+                        onClick={() => onSelectProduct(product)}
+                        className="text-sm font-bold text-[#3E2723] line-clamp-2 cursor-pointer hover:text-[#8B5E34]"
+                      >
+                        {product.name}
+                      </h4>
+                      {onToggleWishlist && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleWishlist(product)}
+                          className="p-1.5 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0"
+                          title="Remove from Wishlist"
+                        >
+                          <Heart className="w-3.5 h-3.5 fill-rose-500" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#8C7355]">
+                      By {product.artisanName} · {product.artisanLocation.split(',')[0]}
+                    </p>
+                    <p className="text-sm font-bold font-serif text-[#8B5E34]">
+                      ₹{product.price.toLocaleString('en-IN')}
+                    </p>
+                    <div className="pt-1 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => onAddToCart(e, product)}
+                        className="px-3.5 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 shadow-2xs"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        {cartQtyMap[product.id] > 0 ? `${cartQtyMap[product.id]} in Cart` : t.addToCart}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Category Pills & Filters */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar max-w-full">
+                {categoryOptions.map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.key)}
+                    className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
+                      selectedCategory === cat.key
+                        ? 'bg-[#8B5E34] text-white shadow-xs'
+                        : 'bg-white text-[#6D5843] border border-[#E6D5C3] hover:bg-[#FAF9F7]'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#8C7355]" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="px-3 py-2 bg-white border border-[#E6D5C3] rounded-xl text-xs font-semibold text-[#3E2723] focus:outline-hidden focus:ring-1 focus:ring-[#8B5E34]"
+                >
+                  <option value="featured">{t.sortFeatured}</option>
+                  <option value="price-low">{t.sortPriceLow}</option>
+                  <option value="price-high">{t.sortPriceHigh}</option>
+                  <option value="newest">{t.sortPopular}</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 5 Personalized AI Recommendation Sections (when browsing default catalog) */}
+            {showPersonalizedShelves && (
+              <div className="space-y-8 pt-2">
+                {recommendationSections.map((sec) => (
+                  <section key={sec.key} className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2 border-b border-[#E6D5C3] pb-2">
+                      <div>
+                        <h2 className="text-lg font-bold font-serif text-[#3E2723]">
+                          {language === 'hi' ? sec.titleHi : sec.title}
+                        </h2>
+                        <p className="text-xs text-[#8C7355]">
+                          {language === 'hi' ? sec.subtitleHi : sec.subtitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                      {sec.products.map((product) => (
+                        <ProductCard
+                          key={`${sec.key}-${product.id}`}
+                          product={product}
+                          onClick={() => onSelectProduct(product)}
+                          onAddToCart={(e) => onAddToCart(e, product)}
+                          cartQty={cartQtyMap[product.id] || 0}
+                          isWishlisted={wishlistSet.has(product.id)}
+                          onToggleWishlist={onToggleWishlist ? handleToggleHeart : undefined}
+                          ratingSummary={ratingMap[product.id]}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+
+            {/* Full / Filtered Catalog Grid */}
+            <div className="space-y-3 pt-2">
+              {showPersonalizedShelves && filteredProducts.length > 0 && (
+                <div className="border-b border-[#E6D5C3] pb-2">
+                  <h2 className="text-lg font-bold font-serif text-[#3E2723]">
+                    {language === 'hi' ? 'सभी हस्तनिर्मित उत्पाद' : 'All Handcrafted Creations'}
+                  </h2>
+                  <p className="text-xs text-[#8C7355]">
+                    {language === 'hi'
+                      ? 'कलाकृति के सभी सत्यापित कारीगरों के संपूर्ण संग्रह को ब्राउज़ करें'
+                      : 'Browse the complete KalaKriti verified artisan catalog'}
+                  </p>
+                </div>
+              )}
+
+              {filteredProducts.length === 0 ? (
+                <div className="p-16 text-center bg-white border border-[#E6D5C3] rounded-3xl space-y-4 shadow-xs">
+                  <p className="text-4xl">🏺</p>
+                  <h3 className="text-lg font-bold font-serif text-[#3E2723]">
+                    {products.length === 0
+                      ? language === 'hi'
+                        ? 'कलाकृति बाज़ार में अभी कोई उत्पाद सूचीबद्ध नहीं है।'
+                        : 'The KalaKriti marketplace catalog currently has zero products.'
+                      : t.noProductsFound}
+                  </h3>
+                  <p className="text-xs text-[#8C7355] max-w-md mx-auto">
+                    {products.length === 0
+                      ? language === 'hi'
+                        ? 'कारीगर पोर्टल पर जाकर अपना नया हस्तशिल्प उत्पाद जोड़ें।'
+                        : 'All previous products have been cleared. Artisans can manually create and publish fresh handcrafted listings using the Artisan Portal.'
+                      : language === 'hi'
+                      ? 'फ़िल्टर साफ़ करें या कोई भिन्न कीवर्ड खोजें।'
+                      : 'Try clearing filters or searching for different craft techniques.'}
+                  </p>
+                  <div className="flex items-center justify-center gap-3 pt-2">
+                    {products.length === 0 ? (
+                      onNavigateToArtisan && (
+                        <button
+                          type="button"
+                          onClick={onNavigateToArtisan}
+                          className="px-5 py-2.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs transition-colors flex items-center gap-2"
+                        >
+                          <span>
+                            {language === 'hi'
+                              ? 'कारीगर पोर्टल खोलें (+ उत्पाद जोड़ें)'
+                              : 'Open Artisan Portal (+ Add Product)'}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory('All');
+                          if (onSearchChange) onSearchChange('');
+                        }}
+                        className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs transition-colors"
+                      >
+                        {t.clearFilters}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                  {filteredProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onClick={() => onSelectProduct(product)}
+                      onAddToCart={(e) => onAddToCart(e, product)}
+                      cartQty={cartQtyMap[product.id] || 0}
+                      isWishlisted={wishlistSet.has(product.id)}
+                      onToggleWishlist={onToggleWishlist ? handleToggleHeart : undefined}
+                      ratingSummary={ratingMap[product.id]}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Artisan Collective Callout Banner */}
       <div className="p-8 bg-white border border-[#E6D5C3] rounded-3xl flex flex-wrap items-center justify-between gap-6 shadow-xs">
         <div className="max-w-xl space-y-1.5">
           <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34]">
-            {language === 'hi' ? 'क्या आप भारतीय मास्टर बुनकर, कुम्हार या धातु शिल्पी हैं?' : 'Are you an Indian Master Weaver, Potter, or Metal Artisan?'}
+            {language === 'hi'
+              ? 'क्या आप भारतीय मास्टर बुनकर, कुम्हार या धातु शिल्पी हैं?'
+              : 'Are you an Indian Master Weaver, Potter, or Metal Artisan?'}
           </span>
           <h3 className="text-xl font-bold font-serif text-[#3E2723]">
             {language === 'hi'
@@ -387,3 +910,4 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
     </div>
   );
 };
+

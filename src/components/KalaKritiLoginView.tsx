@@ -25,6 +25,7 @@ import {
 interface KalaKritiLoginViewProps {
   onLoginSuccess: (session: AuthSession) => void;
   onOpenAskAi: () => void;
+  onOpenAdmin?: () => void;
   initialStep?: 'choose-role' | 'artisan-login' | 'customer-login' | 'customer-type-select';
   pendingCustomerSession?: AuthSession | null;
 }
@@ -32,6 +33,7 @@ interface KalaKritiLoginViewProps {
 export const KalaKritiLoginView: React.FC<KalaKritiLoginViewProps> = ({
   onLoginSuccess,
   onOpenAskAi,
+  onOpenAdmin,
   initialStep = 'choose-role',
   pendingCustomerSession = null,
 }) => {
@@ -720,12 +722,24 @@ export const KalaKritiLoginView: React.FC<KalaKritiLoginViewProps> = ({
             ? '© 2026 कलाकृति (KalaKriti) — भारतीय हस्तशिल्प और बुनकर सशक्तीकरण पहल'
             : '© 2026 KalaKriti — Indian Artisan & Rural Handcraft Preservation'}
         </p>
-        <div className="flex items-center gap-4 text-xs font-medium">
+        <div className="flex items-center gap-4 text-xs font-medium flex-wrap justify-center">
           <span>{language === 'hi' ? '0% बिचौलिया शुल्क' : '0% Middleman Fee'}</span>
           <span>•</span>
           <span>{language === 'hi' ? 'सीधा UPI भुगतान' : 'Direct UPI Settlement'}</span>
           <span>•</span>
           <span>{language === 'hi' ? 'जीआई प्रामाणिकता' : 'GI Authentic'}</span>
+          {onOpenAdmin && (
+            <>
+              <span>•</span>
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="text-[#8B5E34] hover:underline font-semibold cursor-pointer"
+              >
+                {language === 'hi' ? 'प्रशासन पोर्टल' : 'Admin Portal'}
+              </button>
+            </>
+          )}
         </div>
       </footer>
 

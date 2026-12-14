@@ -1,24 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArtisanProfile, Product, Order } from '../types';
+import { ArtisanProfile, Product, Order, ProductReview } from '../types';
 import { VoiceRecorderModal } from './VoiceRecorderModal';
 import { ArtisanAnnualReport } from './ArtisanAnnualReport';
 import { useLanguage } from '../context/LanguageContext';
 import {
   User,
-  Award,
-  MapPin,
-  Phone,
-  Mail,
   QrCode,
   Mic,
   Check,
   AlertCircle,
   Sparkles,
   Edit3,
-  ShieldCheck,
   BarChart3,
-  FileText,
-  TrendingUp,
   RefreshCw,
   Copy,
   X,
@@ -30,6 +23,7 @@ import {
   Volume2,
   Play,
   Square,
+  Loader2,
 } from 'lucide-react';
 
 interface ArtisanProfileViewProps {
@@ -37,14 +31,36 @@ interface ArtisanProfileViewProps {
   onUpdateProfile: (updated: ArtisanProfile) => void;
   products?: Product[];
   orders?: Order[];
+  reviews?: ProductReview[];
   initialTab?: 'report' | 'details';
 }
+
+const VOICE_LANG_TO_ISO: Record<string, string> = {
+  hi: 'hi-IN',
+  en: 'en-IN',
+  gu: 'gu-IN',
+  mr: 'mr-IN',
+  bn: 'bn-IN',
+  ta: 'ta-IN',
+  te: 'te-IN',
+};
+
+const STORY_TRANSLATE_TARGETS = [
+  { code: 'en-IN', label: 'English (India)' },
+  { code: 'hi-IN', label: 'हिन्दी (Hindi)' },
+  { code: 'gu-IN', label: 'ગુજરાતી (Gujarati)' },
+  { code: 'mr-IN', label: 'मराठी (Marathi)' },
+  { code: 'bn-IN', label: 'বাংলা (Bengali)' },
+  { code: 'ta-IN', label: 'தமிழ் (Tamil)' },
+  { code: 'te-IN', label: 'తెలుగు (Telugu)' },
+];
 
 export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   profile,
   onUpdateProfile,
   products = [],
   orders = [],
+  reviews = [],
   initialTab = 'report',
 }) => {
   const { language } = useLanguage();
@@ -69,7 +85,13 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [isVoiceOpen, setIsVoiceOpen] = useState(false);
   const [isPlayingVoiceStory, setIsPlayingVoiceStory] = useState(false);
+  const [isPlayingTranslatedStory, setIsPlayingTranslatedStory] = useState(false);
   const [isRecordingVoiceStory, setIsRecordingVoiceStory] = useState(false);
+  const [storyTranslateTarget, setStoryTranslateTarget] = useState<string>(
+    draft?.formData?.translatedStoryLanguage || 'en-IN'
+  );
+  const [isTranslatingStory, setIsTranslatingStory] = useState(false);
+  const [storyTranslateError, setStoryTranslateError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // QR Modal Section State
@@ -96,7 +118,10 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Voice Story Speech Synthesis
+  const resolveStoryLocale = (shortCode?: string) =>
+    VOICE_LANG_TO_ISO[shortCode || 'hi'] || shortCode || 'hi-IN';
+
+  // Voice Story Speech Synthesis (all 7 languages)
   const handleTogglePlayVoiceStory = () => {
     if (!('speechSynthesis' in window)) return;
     if (isPlayingVoiceStory) {
@@ -106,14 +131,14 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
     }
 
     window.speechSynthesis.cancel();
+    setIsPlayingTranslatedStory(false);
     const text =
       formData.story ||
       formData.bio ||
       `नमस्ते, मेरा नाम ${formData.name} है। मैं ${formData.location} से हूँ और विगत ${formData.experienceYears} वर्षों से ${formData.craft} की पारंपरिक हस्तकला का निर्माण कर रहा हूँ।`;
 
     const utterance = new SpeechSynthesisUtterance(text);
-    const lang = formData.voiceStoryLanguage || 'hi';
-    utterance.lang = lang === 'en' ? 'en-IN' : lang === 'gu' ? 'gu-IN' : lang === 'mr' ? 'mr-IN' : 'hi-IN';
+    utterance.lang = resolveStoryLocale(formData.voiceStoryLanguage);
     utterance.rate = 0.95;
     utterance.onstart = () => setIsPlayingVoiceStory(true);
     utterance.onend = () => setIsPlayingVoiceStory(false);
@@ -121,7 +146,65 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
     window.speechSynthesis.speak(utterance);
   };
 
-  // Voice Story Dictation
+  // Play Translated Story Audio
+  const handleTogglePlayTranslatedStory = () => {
+    if (!('speechSynthesis' in window) || !formData.translatedStory) return;
+    if (isPlayingTranslatedStory) {
+      window.speechSynthesis.cancel();
+      setIsPlayingTranslatedStory(false);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    setIsPlayingVoiceStory(false);
+    const utterance = new SpeechSynthesisUtterance(formData.translatedStory);
+    utterance.lang = formData.translatedStoryLanguage || storyTranslateTarget || 'en-IN';
+    utterance.rate = 0.95;
+    utterance.onstart = () => setIsPlayingTranslatedStory(true);
+    utterance.onend = () => setIsPlayingTranslatedStory(false);
+    utterance.onerror = () => setIsPlayingTranslatedStory(false);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  // Non-destructive Translate Oral Story (preserves formData.story untouched)
+  const handleTranslateOralStory = async () => {
+    const sourceText = (formData.story || '').trim();
+    if (!sourceText) {
+      setStoryTranslateError('Please dictate or enter your oral craft story first.');
+      return;
+    }
+    setIsTranslatingStory(true);
+    setStoryTranslateError(null);
+    try {
+      const res = await fetch('/api/gemini/translate-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: sourceText,
+          sourceLang: resolveStoryLocale(formData.voiceStoryLanguage),
+          targetLang: storyTranslateTarget,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.translatedText) {
+        setStoryTranslateError(
+          data.error || 'Story translation unavailable. Ensure GEMINI_API_KEY is configured.'
+        );
+        return;
+      }
+      setFormData((prev) => ({
+        ...prev,
+        translatedStory: data.translatedText,
+        translatedStoryLanguage: storyTranslateTarget,
+      }));
+    } catch (err: any) {
+      setStoryTranslateError(err?.message || 'Failed to translate oral story.');
+    } finally {
+      setIsTranslatingStory(false);
+    }
+  };
+
+  // Voice Story Dictation (all 7 languages mapped cleanly)
   const handleToggleRecordVoiceStory = () => {
     const SpeechRecognition =
       (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
@@ -139,8 +222,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
 
     try {
       const recognition = new SpeechRecognition();
-      const lang = formData.voiceStoryLanguage || 'hi';
-      recognition.lang = lang === 'en' ? 'en-IN' : 'hi-IN';
+      recognition.lang = resolveStoryLocale(formData.voiceStoryLanguage);
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
 
@@ -277,6 +359,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
           profile={formData}
           products={products}
           orders={orders}
+          reviews={reviews}
           onEditProfile={() => setProfileTab('details')}
         />
       )}
@@ -590,6 +673,83 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                     <span className="w-1 h-2 bg-[#8B5E34] animate-pulse delay-150 rounded-full" />
                     <span className="w-1 h-4 bg-[#8B5E34] animate-pulse delay-100 rounded-full" />
                     <span className="text-[11px] font-bold text-[#8B5E34] ml-1">Playing narration</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Non-Destructive Oral Story Translation Controls & Preview */}
+              <div className="pt-3 border-t border-[#E6D5C3] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold text-[#3E2723]">Translate Story to:</span>
+                    <select
+                      value={storyTranslateTarget}
+                      onChange={(e) => setStoryTranslateTarget(e.target.value)}
+                      className="px-2.5 py-1 bg-white border border-[#E6D5C3] rounded-lg text-[11px] font-semibold text-[#3E2723]"
+                    >
+                      {STORY_TRANSLATE_TARGETS.map((tgt) => (
+                        <option key={tgt.code} value={tgt.code}>
+                          {tgt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleTranslateOralStory}
+                      disabled={isTranslatingStory || !(formData.story || '').trim()}
+                      className="px-3 py-1.5 bg-white hover:bg-[#F5F1EE] border border-[#8B5E34]/50 text-[#8B5E34] rounded-xl text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isTranslatingStory ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isTranslatingStory ? 'Translating...' : 'Translate Story (Keep Original)'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {storyTranslateError && (
+                  <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{storyTranslateError}</span>
+                  </p>
+                )}
+
+                {formData.translatedStory && (
+                  <div className="p-3.5 bg-white border border-[#E6D5C3] rounded-xl space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[11px] font-bold text-[#8B5E34]">
+                        Translated Story Preview (
+                        {STORY_TRANSLATE_TARGETS.find(
+                          (x) => x.code === (formData.translatedStoryLanguage || storyTranslateTarget)
+                        )?.label || formData.translatedStoryLanguage}
+                        )
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleTogglePlayTranslatedStory}
+                        className="px-3 py-1 bg-[#8B5E34] hover:bg-[#734B26] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        {isPlayingTranslatedStory ? (
+                          <>
+                            <Square className="w-3 h-3" /> Stop Audio
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3 h-3" /> Play Translated Story
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={formData.translatedStory}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, translatedStory: e.target.value }))
+                      }
+                      className="w-full p-2.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-lg text-xs text-[#3E2723]"
+                    />
                   </div>
                 )}
               </div>

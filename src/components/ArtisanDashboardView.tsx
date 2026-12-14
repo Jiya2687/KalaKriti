@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArtisanProfile, Product, Order, OrderStatus, CustomizationRequest } from '../types';
+import { ArtisanProfile, Product, Order, OrderStatus, CustomizationRequest, ProductReview } from '../types';
 import { ProductCard } from './ProductCard';
 import { ArtisanOrderManagement } from './ArtisanOrderManagement';
 import { ArtisanProfileView } from './ArtisanProfileView';
@@ -14,9 +14,10 @@ interface ArtisanDashboardViewProps {
   onUpdateProfile: (p: ArtisanProfile) => void;
   products: Product[];
   orders: Order[];
+  reviews?: ProductReview[];
   onProductPublished: (product: Product) => void;
   onDeleteProduct?: (productId: string) => void;
-  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus, courierPartner?: string, note?: string) => void;
+  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus, courierPartner?: string, note?: string, trackingId?: string) => void;
   onSelectProduct: (product: Product) => void;
   onOpenAskAi: () => void;
   customizations?: CustomizationRequest[];
@@ -33,6 +34,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
   onUpdateProfile,
   products,
   orders,
+  reviews = [],
   onProductPublished,
   onDeleteProduct,
   onUpdateOrderStatus,
@@ -45,22 +47,41 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
   const [activeTab, setActiveTab] = useState<'products' | 'orders' | 'profile' | 'wizard' | 'ready30s' | 'customizations'>('orders');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  // Artisan specific metrics
+  // Artisan specific metrics (strictly attributed to this artisan's items, excluding cancelled/failed)
   const myProducts = products.filter((p) => p.artisanId === profile.id || p.artisanName === profile.name);
+  const myProductIdSet = new Set(myProducts.map((p) => p.id));
   const myOrders = orders.filter((o) =>
     (o.items || []).some(
       (i) =>
         i.artisanId === profile.id ||
         i.artisanName === profile.name ||
-        myProducts.some((p) => p.id === i.productId)
+        myProductIdSet.has(i.productId)
     )
   );
   const myCustomizations = customizations.filter(
     (c) => c.artisanId === profile.id || c.artisanName === profile.name
   );
   const pendingCustomizationsCount = myCustomizations.filter((c) => c.status === 'Pending').length;
-  const totalRevenue = myOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-  const pendingOrdersCount = myOrders.filter((o) => o.status === 'Order Placed' || o.status === 'Accepted by Artisan').length;
+  const totalRevenue = myOrders
+    .filter((o) => o.status !== 'Cancelled' && o.paymentStatus !== 'Failed' && o.paymentStatus !== 'Refunded')
+    .reduce((sum, o) => {
+      const artisanLineTotal = (o.items || [])
+        .filter((i) => i.artisanId === profile.id || i.artisanName === profile.name || myProductIdSet.has(i.productId))
+        .reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
+      return sum + artisanLineTotal;
+    }, 0);
+  const pendingOrdersCount = myOrders.filter((o) =>
+    [
+      'Availability Check Pending',
+      'Confirmed',
+      'Production Confirmed',
+      'Artisan Confirmation Required',
+      'Preparing',
+      'Ready for Dispatch',
+      'Order Placed',
+      'Accepted by Artisan',
+    ].includes(o.status)
+  ).length;
 
   const handleStartAddProduct = () => {
     setEditingProduct(null);
@@ -274,6 +295,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
           orders={myOrders}
           profile={profile}
           products={products}
+          onUpdateProfile={onUpdateProfile}
           onUpdateOrderStatus={onUpdateOrderStatus}
           onViewProduct={(prodId) => {
             const p = products.find((x) => x.id === prodId);
@@ -374,6 +396,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
           onUpdateProfile={onUpdateProfile}
           products={products}
           orders={orders}
+          reviews={reviews}
         />
       )}
 
@@ -382,6 +405,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
         <AddProductWizard
           artisanProfile={profile}
           initialProductToEdit={editingProduct}
+          existingProductCodes={products.map((p) => p.productCode).filter((c): c is string => Boolean(c))}
           onProductPublished={(newProd) => {
             onProductPublished(newProd);
             setActiveTab('products');
@@ -395,6 +419,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
       {activeTab === 'ready30s' && (
         <ProductReadyIn30Seconds
           artisanProfile={profile}
+          existingProductCodes={products.map((p) => p.productCode).filter((c): c is string => Boolean(c))}
           onProductPublished={(newProd) => {
             onProductPublished(newProd);
             setActiveTab('products');

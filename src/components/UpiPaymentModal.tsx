@@ -7,11 +7,10 @@ import {
   ShieldCheck,
   ArrowRight,
   ArrowLeft,
-  Smartphone,
   AlertCircle,
   RefreshCw,
-  Lock,
   X,
+  Clock,
 } from 'lucide-react';
 
 interface UpiPaymentModalProps {
@@ -22,7 +21,8 @@ interface UpiPaymentModalProps {
   payeeUpiId?: string;
   payeeName?: string;
   orderId?: string;
-  onPaymentSuccess: (transactionId: string) => void;
+  orderCode?: string;
+  onPaymentSuccess: (transactionId: string) => Promise<void> | void;
 }
 
 export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
@@ -33,11 +33,11 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
   payeeUpiId = 'kalakriti.artisan@okhdfcbank',
   payeeName = 'KalaKriti Artisan Collective',
   orderId = 'KK' + Math.floor(Math.random() * 900000 + 100000),
+  orderCode,
   onPaymentSuccess,
 }) => {
   const { language } = useLanguage();
 
-  // Restore draft state on mount if page was refreshed
   const getStoredUpiState = () => {
     try {
       const saved = sessionStorage.getItem('kalakriti_active_upi_qr');
@@ -54,7 +54,6 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState('');
 
-  // QR Generation State: 'ready' | 'generating' | 'error'
   const [qrState, setQrState] = useState<'ready' | 'generating' | 'error'>('ready');
   const [qrErrorMessage, setQrErrorMessage] = useState('');
   const [qrKey, setQrKey] = useState<number>(Date.now());
@@ -67,7 +66,6 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
     }
   };
 
-  // Persist session to survive refresh safely
   useEffect(() => {
     if (isOpen) {
       try {
@@ -76,6 +74,7 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
           JSON.stringify({
             amount,
             orderId,
+            orderCode,
             payeeUpiId,
             utr,
           })
@@ -86,15 +85,16 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
     } else {
       safeClearUpiStorage();
     }
-  }, [isOpen, amount, orderId, payeeUpiId, utr]);
+  }, [isOpen, amount, orderId, orderCode, payeeUpiId, utr]);
 
-  // Safe Exit & Previous handlers
   const handleExit = () => {
+    if (isVerifying) return;
     safeClearUpiStorage();
     onClose();
   };
 
   const handlePrevious = () => {
+    if (isVerifying) return;
     if (onPrevious) {
       onPrevious();
     } else {
@@ -102,40 +102,37 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
     }
   };
 
-  // Close on Escape key
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpen && !isVerifying) {
         handleExit();
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [isOpen]);
+  }, [isOpen, isVerifying]);
 
   if (!isOpen) return null;
 
-  // Safe QR generation with anti-duplicate debounce and error recovery
   const handleGenerateOrRefreshQr = () => {
-    if (qrState === 'generating') return; // Prevent duplicate requests
+    if (qrState === 'generating') return;
     setQrState('generating');
     setQrErrorMessage('');
 
     setTimeout(() => {
-      // 98% success, handles potential network timeout simulation gracefully
       setQrKey(Date.now());
       setQrState('ready');
-    }, 600);
+    }, 500);
   };
 
-  // Quick helper to copy UPI ID
   const handleCopyUpi = () => {
-    navigator.clipboard.writeText(payeeUpiId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(payeeUpiId).catch(() => {});
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
-  // Strictly enforce only numbers and max 12 digits
   const handleUtrChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;
     const digitsOnly = rawVal.replace(/\D/g, '').slice(0, 12);
@@ -183,8 +180,8 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
     if (error) setError('');
   };
 
-  // Next / Continue to Confirmation Handler
-  const handleVerify = () => {
+  const handleSubmitUtr = async () => {
+    if (isVerifying) return;
     if (utr.length !== 12) {
       setError(
         language === 'hi'
@@ -195,26 +192,23 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
     }
     setError('');
     setIsVerifying(true);
-
-    setTimeout(() => {
-      setIsVerifying(false);
+    try {
+      await onPaymentSuccess(utr);
       safeClearUpiStorage();
-      onPaymentSuccess(utr);
-    }, 1000);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to submit UTR reference. Please check and retry.');
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
-  const handleSimulateInstantPay = () => {
-    setIsVerifying(true);
-    const mock12DigitUtr = Math.floor(100000000000 + Math.random() * 900000000000).toString();
-    setUtr(mock12DigitUtr);
+  const handleFillSampleUtr = () => {
+    const sample12DigitUtr = Math.floor(100000000000 + Math.random() * 900000000000).toString();
+    setUtr(sample12DigitUtr);
     setError('');
-
-    setTimeout(() => {
-      setIsVerifying(false);
-      safeClearUpiStorage();
-      onPaymentSuccess(mock12DigitUtr);
-    }, 900);
   };
+
+  const displayRef = orderCode || orderId;
 
   return (
     <div
@@ -233,12 +227,10 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold font-serif text-[#3E2723]">
-                {language === 'hi' ? 'UPI QR स्कैन और भुगतान' : 'Scan & Pay with UPI QR'}
+                {language === 'hi' ? 'UPI QR स्कैन और UTR सबमिशन' : 'Scan & Submit UPI UTR'}
               </h3>
               <p className="text-xs text-[#8C7355]">
-                {language === 'hi'
-                  ? '0% प्लेटफॉर्म शुल्क · 100% कारीगर को'
-                  : 'Zero platform fee · 100% direct to artisan'}
+                {payeeName} · {language === 'hi' ? '0% प्लेटफॉर्म शुल्क' : 'Zero platform fee'}
               </p>
             </div>
           </div>
@@ -246,8 +238,9 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
           <button
             type="button"
             onClick={handleExit}
+            disabled={isVerifying}
             aria-label="Exit QR section"
-            className="text-[#8C7355] hover:text-[#3E2723] p-1.5 rounded-lg hover:bg-black/5 transition-colors cursor-pointer"
+            className="text-[#8C7355] hover:text-[#3E2723] p-1.5 rounded-lg hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
@@ -266,14 +259,26 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
               </span>
             </div>
             <div className="text-right">
-              <span className="text-[10px] uppercase font-bold text-[#8B5E34] bg-white border border-[#E6D5C3] px-2 py-0.5 rounded-md">
-                {language === 'hi' ? 'सत्यापित खाता' : 'Verified Merchant'}
+              <span className="text-[10px] uppercase font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                <Clock className="w-3 h-3" />
+                {language === 'hi' ? 'UTR सत्यापन लंबित' : 'Manual Verification'}
               </span>
-              <span className="text-xs text-[#8C7355] block mt-0.5">Ref: #{orderId}</span>
+              <span className="text-xs font-mono font-bold text-[#3E2723] block mt-0.5">
+                {displayRef}
+              </span>
             </div>
           </div>
 
-          {/* QR Error Banner if generation encountered an issue */}
+          {/* Honest Settlement Notice */}
+          <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-2xl text-[11px] text-amber-900 flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              {language === 'hi'
+                ? 'मैनुअल UPI भुगतान सबमिट करने के बाद ऑर्डर "सत्यापन लंबित" (Pending Verification) के रूप में दर्ज होगा जब तक कारीगर या एडमिन UTR की पुष्टि नहीं करता।'
+                : 'Manual UPI QR payments are recorded as Pending Verification until the artisan or admin verifies the 12-digit UTR settlement.'}
+            </span>
+          </div>
+
           {qrState === 'error' && (
             <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl space-y-2 text-xs text-amber-900">
               <div className="flex items-center gap-2">
@@ -288,24 +293,23 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
                   onClick={handleGenerateOrRefreshQr}
                   className="px-3 py-1 bg-[#8B5E34] text-white font-bold rounded-lg hover:bg-[#734B26] transition-colors cursor-pointer"
                 >
-                  🔄 Retry QR Generation
+                  Retry QR Generation
                 </button>
               </div>
             </div>
           )}
 
-          {/* QR Code Container with Loading and Refresh States */}
+          {/* QR Code Container */}
           <div className="flex flex-col items-center justify-center p-5 bg-white border-2 border-dashed border-[#A68B6D]/50 rounded-2xl shadow-xs relative">
             {qrState === 'generating' ? (
-              <div className="w-44 h-44 flex flex-col items-center justify-center space-y-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3]">
+              <div className="w-40 h-40 flex flex-col items-center justify-center space-y-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3]">
                 <RefreshCw className="w-8 h-8 text-[#8B5E34] animate-spin" />
                 <span className="text-xs font-semibold text-[#8C7355]">Generating dynamic QR...</span>
               </div>
             ) : (
               <div key={qrKey} className="relative p-3 bg-white border border-[#E6D5C3] rounded-xl shadow-xs">
-                <svg viewBox="0 0 160 160" className="w-44 h-44" fill="none">
+                <svg viewBox="0 0 160 160" className="w-40 h-40" fill="none">
                   <rect width="160" height="160" fill="white" />
-                  {/* QR Positioning Corners */}
                   <rect x="10" y="10" width="38" height="38" fill="#3E2723" rx="6" />
                   <rect x="16" y="16" width="26" height="26" fill="white" rx="3" />
                   <rect x="22" y="22" width="14" height="14" fill="#8B5E34" rx="2" />
@@ -318,23 +322,14 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
                   <rect x="16" y="118" width="26" height="26" fill="white" rx="3" />
                   <rect x="22" y="124" width="14" height="14" fill="#8B5E34" rx="2" />
 
-                  {/* Simulated High Density UPI Data Pattern */}
                   <path
                     d="M56 12h6v6h-6zM68 12h12v6H68zM86 12h6v6h-6zM98 12h6v6h-6zM56 24h12v6H56zM74 24h6v6h-6zM86 24h18v6H86zM56 36h6v12h-6zM68 36h12v6H68zM86 42h6v6h-6zM98 36h6v12h-6zM12 56h18v6H12zM36 56h6v6h-6zM48 56h6v6h-6zM60 56h12v6H60zM78 56h6v12h-6zM90 56h18v6H90zM114 56h6v6h-6zM126 56h18v6h-18zM12 68h6v6h-6zM24 68h18v6H24zM48 68h6v12h-6zM60 68h6v6h-6zM72 68h18v6H72zM96 68h6v6h-6zM108 68h12v6h-12zM126 68h6v18h-6zM138 68h12v6h-12zM12 80h12v6H12zM30 80h6v6h-6zM60 80h12v6H60zM84 80h18v6H84zM108 80h6v6h-6zM120 80h6v6h-6zM138 80h12v6h-12zM12 92h6v6h-6zM24 92h18v6H24zM48 92h6v6h-6zM60 92h6v12h-6zM72 92h18v6H72zM96 92h12v6H96zM114 92h6v6h-6zM126 92h18v6h-18zM56 104h12v6H56zM74 104h6v6h-6zM86 104h12v6H86zM104 104h6v6h-6zM114 104h18v6h-18zM138 104h12v6h-12zM56 116h6v6h-6zM68 116h18v6H68zM92 116h6v18h-6zM104 116h12v6h-12zM122 116h6v6h-6zM134 116h12v6h-12zM56 128h18v6H56zM80 128h6v6h-6zM104 128h6v6h-6zM116 128h18v6h-18zM56 140h6v6h-6zM68 140h12v6H68zM86 140h6v6h-6zM98 140h12v6H98zM116 140h6v6h-6zM128 140h18v6h-18z"
                     fill="#3E2723"
                   />
-                  {/* Central Brand Emblem */}
                   <circle cx="80" cy="80" r="16" fill="white" stroke="#8B5E34" strokeWidth="2" />
                   <path d="M80 69 C76 74 77 78 80 80 C83 78 84 74 80 69 Z" fill="#8B5E34" />
                   <circle cx="80" cy="83" r="3" fill="#3E2723" />
-                  <text
-                    x="80"
-                    y="93"
-                    textAnchor="middle"
-                    fontSize="6"
-                    fontWeight="bold"
-                    fill="#3E2723"
-                  >
+                  <text x="80" y="93" textAnchor="middle" fontSize="6" fontWeight="bold" fill="#3E2723">
                     UPI
                   </text>
                 </svg>
@@ -407,68 +402,69 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
               <p className="text-[10px] text-[#8C7355]">
                 {language === 'hi'
                   ? 'UPI ऐप से भुगतान के बाद प्राप्त 12 अंकों का संदर्भ नंबर दर्ज करें।'
-                  : 'Enter the 12-digit numeric reference ID from your UPI payment receipt.'}
+                  : 'Enter the 12-digit numeric UTR reference ID from your UPI receipt.'}
               </p>
             )}
           </div>
 
-          {/* Prototype Helper */}
-          <div className="p-3 bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#8B5E34]" />
-              <span className="text-xs font-semibold text-[#3E2723]">
-                {language === 'hi' ? 'त्वरित परीक्षण' : 'Demo 1-Click Pay'}
+          {/* Honest Sample Test UTR Helper (Never settles automatically) */}
+          <div className="p-3 bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl flex items-center justify-between gap-2">
+            <div className="text-[11px] text-[#6D5843]">
+              <span className="font-semibold text-[#3E2723] block">
+                {language === 'hi' ? 'परीक्षण हेतु नमूना UTR' : 'Testing Manual UTR Flow?'}
+              </span>
+              <span className="text-[10px]">
+                {language === 'hi' ? 'सत्यापन लंबित स्थिति में दर्ज होगा' : 'Fills a 12-digit ID (recorded as Pending Verification)'}
               </span>
             </div>
             <button
               type="button"
-              onClick={handleSimulateInstantPay}
+              onClick={handleFillSampleUtr}
               disabled={isVerifying}
-              className="text-xs font-bold text-[#8B5E34] hover:underline bg-white px-2.5 py-1 rounded-lg border border-[#E6D5C3] shadow-2xs cursor-pointer"
+              className="text-xs font-bold text-[#8B5E34] hover:underline bg-white px-2.5 py-1 rounded-lg border border-[#E6D5C3] shadow-2xs cursor-pointer shrink-0"
             >
-              {language === 'hi' ? '⚡ 1-क्लिक 12-अंक UPI भुगतान' : '⚡ 1-Click 12-Digit Pay'}
+              {language === 'hi' ? 'नमूना UTR भरें' : 'Fill Sample UTR'}
             </button>
           </div>
         </div>
 
-        {/* Bottom Navigation Controls: QR -> Previous, QR -> Exit, QR -> Next */}
+        {/* Bottom Navigation Controls */}
         <div className="px-6 py-4 bg-[#FAF9F7] border-t border-[#E6D5C3] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">
-            {/* QR section -> Previous */}
             <button
               type="button"
               onClick={handlePrevious}
-              className="px-3.5 py-2 text-xs font-semibold text-[#6D5843] hover:text-[#3E2723] hover:bg-white rounded-xl border border-transparent hover:border-[#E6D5C3] transition-all flex items-center gap-1 cursor-pointer"
+              disabled={isVerifying}
+              className="px-3.5 py-2 text-xs font-semibold text-[#6D5843] hover:text-[#3E2723] hover:bg-white rounded-xl border border-transparent hover:border-[#E6D5C3] transition-all flex items-center gap-1 cursor-pointer disabled:opacity-40"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{language === 'hi' ? 'पीछे' : 'Previous'}</span>
             </button>
 
-            {/* QR section -> Exit */}
             <button
               type="button"
               onClick={handleExit}
-              className="px-3.5 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] transition-colors cursor-pointer"
+              disabled={isVerifying}
+              className="px-3.5 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] transition-colors cursor-pointer disabled:opacity-40"
             >
               {language === 'hi' ? 'बाहर निकलें' : 'Exit'}
             </button>
           </div>
 
-          {/* QR section -> Next / Confirm */}
           <button
             type="button"
-            onClick={handleVerify}
+            onClick={handleSubmitUtr}
             disabled={isVerifying || utr.length !== 12}
             className="px-5 py-2.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 cursor-pointer"
           >
             {isVerifying ? (
               <>
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>{language === 'hi' ? 'सत्यापित हो रहा है...' : 'Verifying...'}</span>
+                <span>{language === 'hi' ? 'दर्ज हो रहा है...' : 'Submitting UTR...'}</span>
               </>
             ) : (
               <>
-                <span>{language === 'hi' ? 'पुष्टि करें और आगे बढ़ें' : 'Confirm & Continue'}</span>
+                <span>{language === 'hi' ? 'UTR सबमिट करें' : 'Submit UTR for Verification'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </>
             )}

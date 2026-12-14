@@ -14,7 +14,7 @@ export interface AuthSession {
   loginTime: number;
 }
 
-export type ProductCategory = 
+export type ProductCategory =
   | 'Textiles & Weaving'
   | 'Pottery & Ceramics'
   | 'Jewelry'
@@ -25,6 +25,7 @@ export type ProductCategory =
 
 export interface Product {
   id: string;
+  productCode?: string; // Permanent immutable ID e.g. KK-ART-000124
   name: string;
   category: ProductCategory;
   materials: string;
@@ -39,6 +40,10 @@ export interface Product {
   minPrice?: number;
   maxPrice?: number;
   quantity: number;
+  reservedQuantity?: number;
+  madeToOrder?: boolean;
+  estimatedPrepHours?: number;
+  allowAutoAccept?: boolean;
   status: 'published' | 'draft';
   emoji: string;
   views: number;
@@ -64,6 +69,8 @@ export interface ArtisanProfile {
   experience?: number;
   bio: string;
   story?: string;
+  translatedStory?: string;
+  translatedStoryLanguage?: string;
   photo?: string;
   voiceStoryAudio?: string;
   voiceStoryLanguage?: string;
@@ -74,6 +81,11 @@ export interface ArtisanProfile {
   rating?: number;
   phone?: string;
   email?: string;
+  autoAcceptOrders?: boolean;
+  ordersPaused?: boolean;
+  artisanAvailable?: boolean;
+  productionCapacity?: number;
+  defaultPrepHours?: number;
 }
 
 export interface ShippingDetails {
@@ -91,14 +103,18 @@ export interface ShippingDetails {
 
 export interface OrderItem {
   productId: string;
+  productCode?: string; // Permanent reference to KK-ART-XXXXXX
   name: string;
   price: number;
+  unitPricePaise?: number;
+  lineTotalPaise?: number;
   qty: number;
   emoji: string;
   image?: string | null;
   category: string;
   artisanId: string;
   artisanName: string;
+  madeToOrder?: boolean;
 }
 
 export interface CartItem {
@@ -106,7 +122,16 @@ export interface CartItem {
   quantity: number;
 }
 
-export type OrderStatus = 
+export type OrderStatus =
+  | 'Availability Check Pending'
+  | 'Confirmed'
+  | 'Production Confirmed'
+  | 'Artisan Confirmation Required'
+  | 'Availability Issue'
+  | 'Payment Pending'
+  | 'Preparing'
+  | 'Ready for Dispatch'
+  | 'Shipped'
   | 'Order Placed'
   | 'Accepted by Artisan'
   | 'Packed & Dispatched'
@@ -120,6 +145,108 @@ export type OrderStatus =
   | 'Exchange Requested'
   | 'Exchange In Progress'
   | 'Exchanged';
+
+export interface ProductAlternativeSuggestion {
+  id: string;
+  productCode?: string;
+  name: string;
+  price: number;
+  quantity: number;
+  availableQuantity?: number;
+  category: string;
+  artisanName: string;
+  image?: string | null;
+  emoji?: string;
+}
+
+export interface OrderItemAvailabilityCheck {
+  productId: string;
+  productCode?: string;
+  name: string;
+  requestedQty: number;
+  stockQuantity: number;
+  reservedQuantity: number;
+  availableQty: number;
+  madeToOrder: boolean;
+  pendingProductionOrders?: number;
+  productionCapacity?: number;
+  eligible: boolean;
+  outcome: 'CONFIRMED' | 'PRODUCTION_CONFIRMED' | 'ARTISAN_CONFIRMATION_REQUIRED' | 'AVAILABILITY_ISSUE';
+  reason: string;
+  estimatedPrepHours: number;
+  alternatives?: ProductAlternativeSuggestion[];
+}
+
+export interface InventoryMovementRecord {
+  id: string;
+  productId: string;
+  productCode?: string;
+  orderId?: string;
+  orderCode?: string;
+  movementType: 'RESERVE' | 'RELEASE' | 'FULFILL' | 'RESTOCK' | 'ADJUSTMENT';
+  quantityDelta: number;
+  stockBefore: number;
+  stockAfter: number;
+  reservedBefore: number;
+  reservedAfter: number;
+  reason: string;
+  createdAt: number;
+}
+
+export type PaymentStatusType =
+  | 'Initiated'
+  | 'Pending'
+  | 'Pending Verification'
+  | 'Under Review'
+  | 'Successful'
+  | 'Failed'
+  | 'Cancelled'
+  | 'Refund Pending'
+  | 'Refunded'
+  | 'Pending (On Delivery)';
+
+export interface PaymentRecord {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  idempotencyKey?: string;
+  gateway: 'razorpay' | 'upi_manual' | 'cod';
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
+  gatewaySignatureVerified?: boolean;
+  utrNumber?: string;
+  amountPaise: number;
+  currency: 'INR';
+  status: PaymentStatusType;
+  verificationNote?: string;
+  customerName?: string;
+  duplicateUtrFlag?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RefundRecord {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  paymentId: string;
+  gatewayRefundId?: string;
+  amountPaise: number;
+  reason: string;
+  status: 'Initiated' | 'Refund Pending' | 'Refunded' | 'Failed' | 'Not Applicable';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AiFulfillmentMeta {
+  estimatedPrepHours: number;
+  estimatedPrepText: string;
+  delayRisk: 'Low' | 'Medium' | 'High';
+  delayReason: string;
+  priority: 'Urgent' | 'High' | 'Normal';
+  priorityScore: number;
+  generatedAt: number;
+}
 
 export interface TrackingCheckpoint {
   title: string;
@@ -139,7 +266,7 @@ export interface OrderReturnExchangeDetails {
   status?: 'Pending' | 'Approved' | 'Pickup Scheduled' | 'In Transit' | 'Completed' | 'Rejected' | string;
   refundAmount?: number;
   refundMethod?: string;
-  refundStatus?: 'Initiated' | 'Processed' | 'Not Applicable';
+  refundStatus?: 'Initiated' | 'Refund Pending' | 'Refunded' | 'Processed' | 'Not Applicable';
   exchangeItemDetails?: string;
   pickupDate?: string;
   pickupTrackingId?: string;
@@ -149,20 +276,45 @@ export interface OrderReturnExchangeDetails {
 
 export interface Order {
   id: string;
+  orderCode?: string; // Permanent unique Order ID e.g. KK-2026-000582
   trackingId: string;
+  idempotencyKey?: string;
   items: OrderItem[];
   subtotal: number;
   shippingFee: number;
   totalAmount: number;
+  subtotalPaise?: number;
+  shippingFeePaise?: number;
+  totalPaise?: number;
   shippingDetails: ShippingDetails;
-  paymentMethod: 'UPI' | 'Cash on Delivery' | 'Credit / Debit Card' | 'Net Banking' | string;
-  paymentStatus: 'Paid' | 'Pending Verification' | 'COD' | string;
+  paymentMethod: 'Razorpay' | 'UPI QR Manual' | 'Cash on Delivery' | 'UPI' | 'Credit / Debit Card' | 'Net Banking' | string;
+  paymentStatus: PaymentStatusType | string;
+  paymentId?: string;
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
   transactionId?: string;
   upiTransactionId?: string;
+  refundStatus?: 'Initiated' | 'Refund Pending' | 'Refunded' | 'Not Applicable';
+  refundId?: string;
   status: OrderStatus;
   courierPartner: string;
+  courierAutoAssigned?: boolean;
+  courierAssignedAt?: number;
+  courierHub?: string;
+  liveCourierEnabled?: boolean;
   estimatedDelivery: string;
   trackingTimeline: TrackingCheckpoint[];
+  aiFulfillmentMeta?: AiFulfillmentMeta;
+  availabilityStatus?: 'pending' | 'verified_in_stock' | 'verified_made_to_order' | 'capacity_exceeded' | 'unavailable';
+  autoAccepted?: boolean;
+  autoAcceptedAt?: number;
+  reservationId?: string;
+  reservationStatus?: 'RESERVED' | 'RELEASED' | 'FULFILLED' | 'EXPIRED' | 'NONE';
+  reservationExpiresAt?: number;
+  availabilityChecks?: OrderItemAvailabilityCheck[];
+  expectedPrepHours?: number;
+  expectedPrepText?: string;
+  aiAvailabilityNote?: string;
   buyerId?: string;
   customerId?: string;
   cancellationDetails?: OrderReturnExchangeDetails;
@@ -170,6 +322,56 @@ export interface Order {
   exchangeDetails?: OrderReturnExchangeDetails;
   createdAt: number;
   updatedAt?: number;
+}
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  orderId: string;
+  orderCode?: string;
+  customerId: string;
+  customerName: string;
+  rating: number; // 1 to 5
+  comment: string;
+  photoUrl?: string | null;
+  verifiedPurchase: boolean;
+  artisanReply?: string;
+  artisanReplyAt?: number;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface WishlistEntry {
+  userId: string;
+  productId: string;
+  addedAt: number;
+}
+
+export interface UserActivityEvent {
+  id: string;
+  userId: string;
+  eventType: 'view' | 'wishlist_add' | 'cart_add' | 'purchase' | 'search';
+  productId?: string;
+  category?: string;
+  price?: number;
+  searchQuery?: string;
+  timestamp: number;
+}
+
+export interface VisualSearchResult {
+  traits: {
+    craftType: string;
+    category: string;
+    colors: string[];
+    materials: string[];
+    patterns: string[];
+    summary: string;
+  };
+  matches: {
+    productId: string;
+    score: number;
+    reason: string;
+  }[];
 }
 
 export interface AppNotification {
@@ -239,4 +441,3 @@ export interface CustomizationRequest {
   createdAt: number;
   updatedAt?: number;
 }
-

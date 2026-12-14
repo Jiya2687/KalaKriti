@@ -21,6 +21,13 @@ function createMockSupabaseClient() {
     categories: [...DEFAULT_CATEGORIES],
     products: [],
     customization_requests: [],
+    orders: [],
+    order_items: [],
+    payments: [],
+    refunds: [],
+    wishlists: [],
+    product_reviews: [],
+    user_activity: [],
   };
 
   return {
@@ -39,9 +46,10 @@ function createMockSupabaseClient() {
         },
         getPublicUrl: (filePath: string) => ({
           data: {
-            publicUrl: filePath.startsWith('http') || filePath.startsWith('data:') || filePath.startsWith('blob:')
-              ? filePath
-              : `https://mock-storage.kalakriti.local/${bucket}/${filePath}`,
+            publicUrl:
+              filePath.startsWith('http') || filePath.startsWith('data:') || filePath.startsWith('blob:')
+                ? filePath
+                : `https://mock-storage.kalakriti.local/${bucket}/${filePath}`,
           },
         }),
       }),
@@ -51,14 +59,46 @@ function createMockSupabaseClient() {
         inMemoryTables[tableName] = [];
       }
       let currentRecords = [...inMemoryTables[tableName]];
-      let lastFilters: { field: string; val: any }[] = [];
+      const filterPredicates: ((rec: any) => boolean)[] = [];
+
+      const applyFilters = (records: any[]) =>
+        records.filter((rec) => filterPredicates.every((fn) => fn(rec)));
 
       const queryBuilder: any = {
         select: (_columns?: string) => queryBuilder,
-        order: (_col?: string, _opts?: any) => queryBuilder,
+        order: (col?: string, opts?: { ascending?: boolean }) => {
+          if (col) {
+            const asc = opts?.ascending !== false;
+            currentRecords = [...currentRecords].sort((a, b) => {
+              const av = a[col];
+              const bv = b[col];
+              if (av === bv) return 0;
+              return asc ? (av > bv ? 1 : -1) : av < bv ? 1 : -1;
+            });
+          }
+          return queryBuilder;
+        },
+        limit: (n: number) => {
+          currentRecords = currentRecords.slice(0, n);
+          return queryBuilder;
+        },
         eq: (field: string, val: any) => {
-          lastFilters.push({ field, val });
-          currentRecords = currentRecords.filter((rec: any) => rec[field] === val);
+          const pred = (rec: any) => rec[field] === val;
+          filterPredicates.push(pred);
+          currentRecords = currentRecords.filter(pred);
+          return queryBuilder;
+        },
+        neq: (field: string, val: any) => {
+          const pred = (rec: any) => rec[field] !== val;
+          filterPredicates.push(pred);
+          currentRecords = currentRecords.filter(pred);
+          return queryBuilder;
+        },
+        in: (field: string, vals: any[]) => {
+          const set = new Set(vals);
+          const pred = (rec: any) => set.has(rec[field]);
+          filterPredicates.push(pred);
+          currentRecords = currentRecords.filter(pred);
           return queryBuilder;
         },
         insert: (data: any | any[]) => {
@@ -66,27 +106,49 @@ function createMockSupabaseClient() {
           const newEntries = items.map((item) => ({
             id: item.id || `mock_${tableName}_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
             ...item,
-            created_at: new Date().toISOString(),
+            created_at: item.created_at || new Date().toISOString(),
           }));
           inMemoryTables[tableName].push(...newEntries);
           currentRecords = newEntries;
           return queryBuilder;
         },
+        upsert: (data: any | any[], opts?: { onConflict?: string }) => {
+          const items = Array.isArray(data) ? data : [data];
+          const conflictCols = opts?.onConflict ? opts.onConflict.split(',').map((s) => s.trim()) : ['id'];
+          const updatedEntries: any[] = [];
+          for (const item of items) {
+            const idx = inMemoryTables[tableName].findIndex((existing) =>
+              conflictCols.every((col) => existing[col] !== undefined && existing[col] === item[col])
+            );
+            if (idx >= 0) {
+              inMemoryTables[tableName][idx] = { ...inMemoryTables[tableName][idx], ...item };
+              updatedEntries.push(inMemoryTables[tableName][idx]);
+            } else {
+              const entry = {
+                id: item.id || `mock_${tableName}_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+                ...item,
+                created_at: item.created_at || new Date().toISOString(),
+              };
+              inMemoryTables[tableName].push(entry);
+              updatedEntries.push(entry);
+            }
+          }
+          currentRecords = updatedEntries;
+          return queryBuilder;
+        },
         update: (updates: any) => {
-          inMemoryTables[tableName] = inMemoryTables[tableName].map((rec) => {
-            const matches = lastFilters.every((f) => rec[f.field] === f.val);
-            if (matches) {
-              return { ...rec, ...updates };
-            }
-            return rec;
-          });
-          currentRecords = currentRecords.map((rec) => {
-            const matches = lastFilters.every((f) => rec[f.field] === f.val);
-            if (matches) {
-              return { ...rec, ...updates };
-            }
-            return rec;
-          });
+          inMemoryTables[tableName] = inMemoryTables[tableName].map((rec) =>
+            applyFilters([rec]).length > 0 ? { ...rec, ...updates } : rec
+          );
+          currentRecords = applyFilters(inMemoryTables[tableName]);
+          return queryBuilder;
+        },
+        delete: () => {
+          const deleted = applyFilters(inMemoryTables[tableName]);
+          inMemoryTables[tableName] = inMemoryTables[tableName].filter(
+            (rec) => !deleted.includes(rec)
+          );
+          currentRecords = deleted;
           return queryBuilder;
         },
         maybeSingle: async () => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Product, ProductCategory, ArtisanProfile } from '../types';
+import { generateProductCode } from '../lib/ids';
 import { useLanguage } from '../context/LanguageContext';
 import {
   Camera,
@@ -23,6 +24,7 @@ import {
 
 interface ProductReadyIn30SecondsProps {
   artisanProfile: ArtisanProfile;
+  existingProductCodes?: string[];
   onProductPublished: (product: Product) => void;
   onCancel: () => void;
   onSwitchToFullEditor: (prefilledProduct?: Partial<Product>) => void;
@@ -89,6 +91,7 @@ const POPULAR_MATERIALS = [
 
 export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = ({
   artisanProfile,
+  existingProductCodes = [],
   onProductPublished,
   onCancel,
   onSwitchToFullEditor,
@@ -296,6 +299,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
 
       const preparedProduct: Partial<Product> = {
         id: 'prod_' + Date.now(),
+        productCode: generateProductCode(existingProductCodes),
         name: productName.trim() || aiData.name || 'Master Handcrafted Item',
         category: (aiData.category as ProductCategory) || 'Home Decor',
         materials: materials.trim() || aiData.materials || 'Natural materials, organic dyes',
@@ -338,6 +342,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
 
       const fallback: Partial<Product> = {
         id: 'prod_' + Date.now(),
+        productCode: generateProductCode(existingProductCodes),
         name: productName.trim() || `Handcrafted ${artisanProfile.craft || 'Artisan Craft'}`,
         category: 'Home Decor',
         materials: materials.trim() || 'Pure natural materials & mineral pigments',
@@ -419,6 +424,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
 
     const finalProduct: Product = {
       id: generatedProduct.id || 'prod_' + Date.now(),
+      productCode: generatedProduct.productCode || generateProductCode(existingProductCodes),
       name: (productName.trim() || generatedProduct.name || 'Handcrafted Heritage Item').trim(),
       category: generatedProduct.category || 'Home Decor',
       materials: (materials.trim() || generatedProduct.materials || 'Natural materials').trim(),

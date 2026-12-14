@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Product, ArtisanProfile, CustomizationRequest, AuthSession } from '../types';
+import React, { useState, useMemo, useRef } from 'react';
+import { Product, ArtisanProfile, CustomizationRequest, AuthSession, Order, ProductReview } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { RequestCustomizationModal } from './RequestCustomizationModal';
 import {
@@ -12,6 +12,12 @@ import {
   Tag,
   Sparkles,
   Volume2,
+  Heart,
+  Star,
+  Camera,
+  ShieldCheck,
+  MessageSquare,
+  Trash2,
 } from 'lucide-react';
 
 interface ProductDetailModalProps {
@@ -27,7 +33,46 @@ interface ProductDetailModalProps {
   onRequestCustomization?: (request: Omit<CustomizationRequest, 'id' | 'createdAt' | 'status'>) => Promise<void> | void;
   authSession?: AuthSession | null;
   onRequireLogin?: () => void;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (product: Product) => void;
+  reviews?: ProductReview[];
+  customerOrders?: Order[];
+  onAddReview?: (review: Omit<ProductReview, 'id' | 'createdAt' | 'verifiedPurchase'>) => Promise<void> | void;
+  onEditReview?: (reviewId: string, rating: number, comment: string, photoUrl?: string | null) => void;
+  onDeleteReview?: (reviewId: string) => void;
+  onArtisanReplyReview?: (reviewId: string, replyText: string) => void;
 }
+
+const compressImageToDataUrl = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected photo.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const maxDim = 800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(reader.result as string);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
 
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   product,
@@ -42,15 +87,35 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onRequestCustomization,
   authSession,
   onRequireLogin,
+  isWishlisted = false,
+  onToggleWishlist,
+  reviews = [],
+  customerOrders = [],
+  onAddReview,
+  onEditReview,
+  onDeleteReview,
+  onArtisanReplyReview,
 }) => {
   const { language, t } = useLanguage();
   const [selectedQty, setSelectedQty] = useState(1);
-  const [activeTab, setActiveTab] = useState<'details' | 'craft' | 'audio'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'craft' | 'audio' | 'reviews'>('details');
   const [copiedLink, setCopiedLink] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isCustomizationOpen, setIsCustomizationOpen] = useState(false);
   const [voiceStoryLang, setVoiceStoryLang] = useState<string>('hi');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+
+  // Review state
+  const [ratingInput, setRatingInput] = useState<number>(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewPhotoUrl, setReviewPhotoUrl] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [editRating, setEditRating] = useState<number>(5);
+  const [editComment, setEditComment] = useState<string>('');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const reviewPhotoInputRef = useRef<HTMLInputElement>(null);
 
   // Close on Escape key
   React.useEffect(() => {
@@ -65,6 +130,59 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  const productReviews = useMemo(() => {
+    if (!product) return [];
+    return reviews
+      .filter((r) => r.productId === product.id)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }, [reviews, product]);
+
+  const ratingStats = useMemo(() => {
+    const count = productReviews.length;
+    if (count === 0) {
+      return {
+        average: 0,
+        count: 0,
+        distribution: [5, 4, 3, 2, 1].map((star) => ({ star, count: 0, pct: 0 })),
+      };
+    }
+    const sum = productReviews.reduce((acc, r) => acc + r.rating, 0);
+    const average = Math.round((sum / count) * 10) / 10;
+    const distribution = [5, 4, 3, 2, 1].map((star) => {
+      const c = productReviews.filter((r) => Math.round(r.rating) === star).length;
+      return { star, count: c, pct: Math.round((c / count) * 100) };
+    });
+    return { average, count, distribution };
+  }, [productReviews]);
+
+  // Verified Purchase check for logged-in customer
+  const { eligibleDeliveredOrders, alreadyReviewedForProduct } = useMemo(() => {
+    if (!product || !authSession?.isAuthenticated) {
+      return { eligibleDeliveredOrders: [] as Order[], alreadyReviewedForProduct: false };
+    }
+    const uid = authSession.userId;
+    const userEmail = authSession.userEmail?.toLowerCase();
+    const matchingDelivered = customerOrders.filter((o) => {
+      if (o.status !== 'Delivered') return false;
+      const containsItem = o.items.some((i) => i.productId === product.id);
+      if (!containsItem) return false;
+      const ownerMatch =
+        o.customerId === uid ||
+        o.buyerId === uid ||
+        (!o.customerId && !o.buyerId && userEmail && o.shippingDetails?.email?.toLowerCase() === userEmail);
+      return Boolean(ownerMatch);
+    });
+
+    const unreviewed = matchingDelivered.filter(
+      (o) => !productReviews.some((r) => r.orderId === o.id && r.customerId === uid)
+    );
+    const hasExistingReview = productReviews.some((r) => r.customerId === uid);
+    return {
+      eligibleDeliveredOrders: unreviewed,
+      alreadyReviewedForProduct: matchingDelivered.length > 0 && unreviewed.length === 0 && hasExistingReview,
+    };
+  }, [product, authSession, customerOrders, productReviews]);
 
   if (!isOpen || !product) return null;
 
@@ -146,6 +264,61 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     onClose();
   };
 
+  const handleReviewPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setReviewError('Please upload a JPG, PNG, or WEBP image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setReviewError('Photo size must be under 5MB.');
+      return;
+    }
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setReviewPhotoUrl(compressed);
+      setReviewError(null);
+    } catch (err: any) {
+      setReviewError(err?.message || 'Failed to process review photo.');
+    }
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddReview || !authSession?.isAuthenticated) return;
+    if (eligibleDeliveredOrders.length === 0) {
+      setReviewError('Only customers with a delivered purchase of this craft can submit a review.');
+      return;
+    }
+    if (!reviewComment.trim() || reviewComment.trim().length < 5) {
+      setReviewError('Please write at least 5 characters sharing your experience.');
+      return;
+    }
+    setIsSubmittingReview(true);
+    setReviewError(null);
+    try {
+      const targetOrder = eligibleDeliveredOrders[0];
+      await onAddReview({
+        productId: product.id,
+        orderId: targetOrder.id,
+        orderCode: targetOrder.orderCode,
+        customerId: authSession.userId,
+        customerName: authSession.userName || 'Verified Buyer',
+        rating: ratingInput,
+        comment: reviewComment.trim(),
+        photoUrl: reviewPhotoUrl,
+      });
+      setReviewComment('');
+      setReviewPhotoUrl(null);
+      setRatingInput(5);
+    } catch (err: any) {
+      setReviewError(err?.message || 'Could not submit review.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
   return (
     <>
       <div
@@ -158,16 +331,36 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-[#F5F1EE] border-b border-[#E6D5C3] shrink-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34] bg-white border border-[#E6D5C3] px-2.5 py-0.5 rounded-md">
               {product.category}
             </span>
-            <span className="text-xs text-[#8C7355]">
+            {product.productCode && (
+              <span className="text-[11px] font-mono font-bold text-[#6D5843] bg-white border border-[#E6D5C3] px-2 py-0.5 rounded-md">
+                {product.productCode}
+              </span>
+            )}
+            <span className="text-xs text-[#8C7355] hidden sm:inline">
               {language === 'hi' ? 'प्रामाणिक हस्तशिल्प विरासत' : 'Handmade Artisan Heritage'}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
+            {onToggleWishlist && (
+              <button
+                type="button"
+                onClick={() => onToggleWishlist(product)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                  isWishlisted
+                    ? 'bg-rose-50 text-rose-600 border-rose-200'
+                    : 'bg-white text-[#6D5843] border-[#E6D5C3] hover:text-rose-600'
+                }`}
+                title={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+              >
+                <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-rose-500 text-rose-500' : ''}`} />
+                <span className="hidden sm:inline">{isWishlisted ? 'Saved' : 'Wishlist'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleShare}
@@ -240,7 +433,32 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 <h1 className="text-2xl font-bold font-serif text-[#3E2723] leading-snug">
                   {product.name}
                 </h1>
-                <div className="flex items-baseline gap-3 mt-2">
+
+                {/* Rating Summary near Product Name */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('reviews')}
+                  className="flex items-center gap-2 mt-1.5 text-xs hover:underline cursor-pointer"
+                >
+                  {ratingStats.count > 0 ? (
+                    <>
+                      <span className="flex items-center gap-1 font-bold text-[#8B5E34] bg-[#FAF6F0] border border-[#E6D5C3] px-2 py-0.5 rounded-full">
+                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                        {ratingStats.average.toFixed(1)}
+                      </span>
+                      <span className="text-[#6D5843] font-medium">
+                        {ratingStats.count} {ratingStats.count === 1 ? 'Verified Review' : 'Verified Reviews'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[#8C7355] flex items-center gap-1">
+                      <Star className="w-3.5 h-3.5 text-[#A68B6D]" />
+                      No reviews yet · Be the first buyer to review
+                    </span>
+                  )}
+                </button>
+
+                <div className="flex items-baseline gap-3 mt-2.5 flex-wrap">
                   <span className="text-2xl font-bold font-serif text-[#8B5E34]">
                     ₹{(Number(product.price) || 0).toLocaleString('en-IN')}
                   </span>
@@ -334,6 +552,31 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               ) : (
                 /* Customer Purchase Controls */
                 <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    {product.madeToOrder ? (
+                      <span className="font-bold text-[#244238] bg-[#EAF2ED] border border-[#244238]/20 px-2.5 py-0.5 rounded-full">
+                        Crafted to Order · ~{product.estimatedPrepHours || 72} hrs prep
+                      </span>
+                    ) : (
+                      (() => {
+                        const available = Math.max(0, (product.quantity || 0) - (product.reservedQuantity || 0));
+                        return available > 0 ? (
+                          <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                            {available} ready in stock
+                            {product.reservedQuantity ? ` (${product.reservedQuantity} reserved)` : ''}
+                          </span>
+                        ) : (
+                          <span className="font-bold text-red-800 bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
+                            Currently Out of Stock
+                          </span>
+                        );
+                      })()
+                    )}
+                    <span className="text-[#8C7355]">
+                      Est. Prep: ~{product.estimatedPrepHours || 24} hrs
+                    </span>
+                  </div>
+
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#3E2723]">{t.quantity}</span>
                     <div className="flex items-center gap-2">
@@ -348,7 +591,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setSelectedQty(Math.min(product.quantity || 10, selectedQty + 1))
+                          setSelectedQty(
+                            Math.min(
+                              product.madeToOrder ? 10 : Math.max(1, (product.quantity || 0) - (product.reservedQuantity || 0)),
+                              selectedQty + 1
+                            )
+                          )
                         }
                         className="w-7 h-7 bg-white border border-[#E6D5C3] rounded-lg flex items-center justify-center font-bold text-[#3E2723] hover:bg-[#F5F1EE]"
                       >
@@ -392,13 +640,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
               )}
 
-              {/* Tabs for Story, Craft & Audio */}
+              {/* Tabs for Story, Craft, Audio & Reviews */}
               <div className="space-y-3 pt-2">
-                <div className="flex items-center gap-2 border-b border-[#E6D5C3] pb-2 text-xs font-semibold">
+                <div className="flex items-center gap-3 border-b border-[#E6D5C3] pb-2 text-xs font-semibold overflow-x-auto">
                   <button
                     type="button"
                     onClick={() => setActiveTab('details')}
-                    className={`pb-1 border-b-2 transition-all ${
+                    className={`pb-1 border-b-2 transition-all whitespace-nowrap ${
                       activeTab === 'details'
                         ? 'border-[#8B5E34] text-[#8B5E34] font-bold'
                         : 'border-transparent text-[#8C7355]'
@@ -409,7 +657,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('craft')}
-                    className={`pb-1 border-b-2 transition-all ${
+                    className={`pb-1 border-b-2 transition-all whitespace-nowrap ${
                       activeTab === 'craft'
                         ? 'border-[#8B5E34] text-[#8B5E34] font-bold'
                         : 'border-transparent text-[#8C7355]'
@@ -420,7 +668,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('audio')}
-                    className={`pb-1 border-b-2 transition-all ${
+                    className={`pb-1 border-b-2 transition-all whitespace-nowrap ${
                       activeTab === 'audio'
                         ? 'border-[#8B5E34] text-[#8B5E34] font-bold'
                         : 'border-transparent text-[#8C7355]'
@@ -428,11 +676,24 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   >
                     {language === 'hi' ? 'ऑडियो सुनें' : 'Audio Story'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('reviews')}
+                    className={`pb-1 border-b-2 transition-all whitespace-nowrap flex items-center gap-1 ${
+                      activeTab === 'reviews'
+                        ? 'border-[#8B5E34] text-[#8B5E34] font-bold'
+                        : 'border-transparent text-[#8C7355]'
+                    }`}
+                  >
+                    <span>{language === 'hi' ? 'समीक्षाएं' : 'Reviews'}</span>
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[#F5F1EE] border border-[#E6D5C3] text-[#3E2723]">
+                      {ratingStats.count}
+                    </span>
+                  </button>
                 </div>
 
                 {activeTab === 'details' && (
                   <div className="space-y-2 text-xs text-[#6D5843] leading-relaxed">
-                    {/* Primary text based on selected language */}
                     {language === 'hi' ? (
                       <div>
                         <p className="font-serif leading-relaxed text-[#3E2723]">
@@ -548,14 +809,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                               ? 'कारीगर की आवाज में शिल्प की कहानी सुनें'
                               : 'Listen to Handcrafted Heritage Voice Narrative'}
                           </span>
-                          {isPlayingAudio && (
-                            <span className="flex items-center gap-0.5">
-                              <span className="w-1 h-3 bg-[#8B5E34] animate-pulse rounded-full" />
-                              <span className="w-1 h-5 bg-[#8B5E34] animate-pulse delay-75 rounded-full" />
-                              <span className="w-1 h-2 bg-[#8B5E34] animate-pulse delay-150 rounded-full" />
-                              <span className="w-1 h-4 bg-[#8B5E34] animate-pulse delay-100 rounded-full" />
-                            </span>
-                          )}
                         </h4>
                         <p className="text-[11px] text-[#8C7355]">
                           {language === 'hi'
@@ -569,6 +822,324 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     <div className="p-3 bg-white border border-[#E6D5C3] rounded-xl text-xs text-[#6D5843] italic leading-relaxed">
                       "{getStoryTextByLanguage(voiceStoryLang)}"
                     </div>
+                  </div>
+                )}
+
+                {activeTab === 'reviews' && (
+                  <div className="space-y-4">
+                    {/* Rating Summary & Distribution */}
+                    <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                      <div className="text-center sm:text-left">
+                        <div className="flex items-baseline justify-center sm:justify-start gap-2">
+                          <span className="text-3xl font-bold font-serif text-[#3E2723]">
+                            {ratingStats.count > 0 ? ratingStats.average.toFixed(1) : '0.0'}
+                          </span>
+                          <span className="text-xs text-[#8C7355]">out of 5</span>
+                        </div>
+                        <div className="flex items-center justify-center sm:justify-start gap-1 mt-1">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`w-4 h-4 ${
+                                s <= Math.round(ratingStats.average)
+                                  ? 'fill-amber-500 text-amber-500'
+                                  : 'text-[#D6C5B3]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-[#6D5843] mt-1">
+                          Based on {ratingStats.count} verified buyer{ratingStats.count === 1 ? '' : 's'}
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {ratingStats.distribution.map((row) => (
+                          <div key={row.star} className="flex items-center gap-2 text-[11px]">
+                            <span className="w-6 text-right font-bold text-[#3E2723]">{row.star}★</span>
+                            <div className="flex-1 h-2 bg-white border border-[#E6D5C3] rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-[#8B5E34] rounded-full transition-all"
+                                style={{ width: `${row.pct}%` }}
+                              />
+                            </div>
+                            <span className="w-7 text-[#8C7355] text-right">{row.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Write Verified Purchase Review */}
+                    {!isOwnProduct && (
+                      <div className="p-4 bg-white border border-[#E6D5C3] rounded-2xl space-y-3">
+                        {!authSession?.isAuthenticated ? (
+                          <div className="flex items-center justify-between gap-2 text-xs text-[#6D5843]">
+                            <span>Sign in with the account you purchased with to submit a Verified Purchase review.</span>
+                            {onRequireLogin && (
+                              <button
+                                type="button"
+                                onClick={onRequireLogin}
+                                className="px-3 py-1.5 bg-[#8B5E34] text-white rounded-xl font-bold shrink-0"
+                              >
+                                Sign In
+                              </button>
+                            )}
+                          </div>
+                        ) : eligibleDeliveredOrders.length > 0 ? (
+                          <form onSubmit={handleSubmitReview} className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
+                                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                                Write a Verified Purchase Review
+                              </h4>
+                              <span className="text-[10px] font-mono text-[#8B5E34] bg-[#FAF6F0] px-2 py-0.5 rounded-md border border-[#E6D5C3]">
+                                Order {eligibleDeliveredOrders[0].orderCode || eligibleDeliveredOrders[0].trackingId}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onClick={() => setRatingInput(star)}
+                                  className="p-0.5 cursor-pointer"
+                                >
+                                  <Star
+                                    className={`w-5 h-5 ${
+                                      star <= ratingInput
+                                        ? 'fill-amber-500 text-amber-500'
+                                        : 'text-[#D6C5B3]'
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                              <span className="text-xs font-bold text-[#3E2723] ml-1">{ratingInput}/5</span>
+                            </div>
+
+                            <textarea
+                              rows={2}
+                              value={reviewComment}
+                              onChange={(e) => setReviewComment(e.target.value)}
+                              placeholder="Share quality, finish, packaging, or gifting experience..."
+                              className="w-full p-2.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl text-xs text-[#3E2723] focus:outline-none focus:border-[#8B5E34]"
+                            />
+
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  ref={reviewPhotoInputRef}
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  onChange={handleReviewPhotoChange}
+                                  className="hidden"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => reviewPhotoInputRef.current?.click()}
+                                  className="px-3 py-1.5 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl text-[11px] font-semibold text-[#6D5843] flex items-center gap-1.5"
+                                >
+                                  <Camera className="w-3.5 h-3.5 text-[#8B5E34]" />
+                                  {reviewPhotoUrl ? 'Change Photo' : 'Add Photo (Optional)'}
+                                </button>
+                                {reviewPhotoUrl && (
+                                  <img
+                                    src={reviewPhotoUrl}
+                                    alt="Review upload preview"
+                                    className="w-8 h-8 rounded-lg object-cover border border-[#E6D5C3]"
+                                  />
+                                )}
+                              </div>
+
+                              <button
+                                type="submit"
+                                disabled={isSubmittingReview}
+                                className="px-4 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-xs font-bold rounded-xl disabled:opacity-50"
+                              >
+                                {isSubmittingReview ? 'Submitting...' : 'Submit Review'}
+                              </button>
+                            </div>
+                            {reviewError && <p className="text-[11px] text-red-600">{reviewError}</p>}
+                          </form>
+                        ) : alreadyReviewedForProduct ? (
+                          <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4 shrink-0" />
+                            <span>You have already submitted a Verified Purchase review for this craft.</span>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-[#8C7355] flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4 text-[#8B5E34] shrink-0" />
+                            <span>
+                              Reviews are restricted to <strong>Verified Purchases</strong> (customers whose order for this craft is Delivered).
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Review List */}
+                    {productReviews.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-[#8C7355] bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl">
+                        No verified customer reviews yet for this product.
+                      </div>
+                    ) : (
+                      <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                        {productReviews.map((rev) => {
+                          const isOwner = authSession?.isAuthenticated && authSession.userId === rev.customerId;
+                          const isEditing = editingReviewId === rev.id;
+                          return (
+                            <div
+                              key={rev.id}
+                              className="p-3.5 bg-white border border-[#E6D5C3] rounded-2xl space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-bold text-[#3E2723]">{rev.customerName}</span>
+                                    {rev.verifiedPurchase && (
+                                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                        <ShieldCheck className="w-3 h-3" /> Verified Purchase
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1 mt-1">
+                                    {[1, 2, 3, 4, 5].map((s) => (
+                                      <Star
+                                        key={s}
+                                        className={`w-3 h-3 ${
+                                          s <= rev.rating ? 'fill-amber-500 text-amber-500' : 'text-[#D6C5B3]'
+                                        }`}
+                                      />
+                                    ))}
+                                    <span className="text-[10px] text-[#8C7355] ml-1.5">
+                                      {new Date(rev.createdAt).toLocaleDateString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                      })}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {isOwner && (
+                                  <div className="flex items-center gap-1">
+                                    {onEditReview && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingReviewId(isEditing ? null : rev.id);
+                                          setEditRating(rev.rating);
+                                          setEditComment(rev.comment);
+                                        }}
+                                        className="text-[10px] font-semibold text-[#8B5E34] hover:underline px-1.5 py-0.5"
+                                      >
+                                        {isEditing ? 'Cancel' : 'Edit'}
+                                      </button>
+                                    )}
+                                    {onDeleteReview && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onDeleteReview(rev.id)}
+                                        className="text-[#8C7355] hover:text-red-600 p-1"
+                                        title="Delete your review"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {isEditing ? (
+                                <div className="space-y-2 pt-1">
+                                  <div className="flex items-center gap-1">
+                                    {[1, 2, 3, 4, 5].map((s) => (
+                                      <button
+                                        key={s}
+                                        type="button"
+                                        onClick={() => setEditRating(s)}
+                                      >
+                                        <Star
+                                          className={`w-4 h-4 ${
+                                            s <= editRating ? 'fill-amber-500 text-amber-500' : 'text-[#D6C5B3]'
+                                          }`}
+                                        />
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <textarea
+                                    rows={2}
+                                    value={editComment}
+                                    onChange={(e) => setEditComment(e.target.value)}
+                                    className="w-full p-2 text-xs bg-[#FAF9F7] border border-[#E6D5C3] rounded-lg"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (onEditReview && editComment.trim().length >= 5) {
+                                        onEditReview(rev.id, editRating, editComment.trim(), rev.photoUrl);
+                                        setEditingReviewId(null);
+                                      }
+                                    }}
+                                    className="px-3 py-1 bg-[#8B5E34] text-white text-[11px] font-bold rounded-lg"
+                                  >
+                                    Save Changes
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-xs text-[#3E2723] leading-relaxed">{rev.comment}</p>
+                              )}
+
+                              {rev.photoUrl && (
+                                <img
+                                  src={rev.photoUrl}
+                                  alt="Customer review photo"
+                                  className="w-20 h-20 rounded-xl object-cover border border-[#E6D5C3]"
+                                />
+                              )}
+
+                              {/* Artisan Reply Display or Form */}
+                              {rev.artisanReply ? (
+                                <div className="p-2.5 bg-[#FAF6F0] border-l-2 border-[#8B5E34] rounded-r-xl text-[11px] space-y-0.5">
+                                  <span className="font-bold text-[#8B5E34] block">
+                                    Artisan Response ({product.artisanName}):
+                                  </span>
+                                  <p className="text-[#3E2723]">{rev.artisanReply}</p>
+                                </div>
+                              ) : (
+                                isOwnProduct &&
+                                onArtisanReplyReview && (
+                                  <div className="flex items-center gap-2 pt-1">
+                                    <input
+                                      type="text"
+                                      value={replyDrafts[rev.id] || ''}
+                                      onChange={(e) =>
+                                        setReplyDrafts((prev) => ({ ...prev, [rev.id]: e.target.value }))
+                                      }
+                                      placeholder="Thank customer or reply to review..."
+                                      className="flex-1 px-2.5 py-1.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-lg text-[11px]"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const txt = (replyDrafts[rev.id] || '').trim();
+                                        if (txt) {
+                                          onArtisanReplyReview(rev.id, txt);
+                                          setReplyDrafts((prev) => ({ ...prev, [rev.id]: '' }));
+                                        }
+                                      }}
+                                      className="px-3 py-1.5 bg-[#8B5E34] text-white rounded-lg text-[11px] font-bold flex items-center gap-1"
+                                    >
+                                      <MessageSquare className="w-3 h-3" /> Reply
+                                    </button>
+                                  </div>
+                                )
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -608,3 +1179,4 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     </>
   );
 };
+

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Product, ProductCategory, ArtisanProfile } from '../types';
+import { generateProductCode } from '../lib/ids';
 import { PhotoEnhancerStudio } from './PhotoEnhancerStudio';
 import { VoiceRecorderModal } from './VoiceRecorderModal';
 import {
@@ -20,6 +21,7 @@ import {
 interface AddProductWizardProps {
   artisanProfile: ArtisanProfile;
   initialProductToEdit?: Product | null;
+  existingProductCodes?: string[];
   onProductPublished: (product: Product) => void;
   onCancel: () => void;
   onSwitchTo30Seconds?: () => void;
@@ -38,6 +40,7 @@ const CATEGORIES: ProductCategory[] = [
 export const AddProductWizard: React.FC<AddProductWizardProps> = ({
   artisanProfile,
   initialProductToEdit,
+  existingProductCodes = [],
   onProductPublished,
   onCancel,
   onSwitchTo30Seconds,
@@ -73,6 +76,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [isGeneratingListing, setIsGeneratingListing] = useState(false);
   const [step3Error, setStep3Error] = useState<string>('');
+  const [publishError, setPublishError] = useState<string>('');
 
   // Form Fields
   const [name, setName] = useState(initialProductToEdit?.name || draft?.name || '');
@@ -94,7 +98,15 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
     initialProductToEdit?.tags || draft?.tags || ['handmade', 'artisan-crafted']
   );
   const [tagInput, setTagInput] = useState('');
-  const [quantity, setQuantity] = useState<number>(initialProductToEdit?.quantity || draft?.quantity || 5);
+  const [quantity, setQuantity] = useState<number>(
+    initialProductToEdit?.quantity ?? draft?.quantity ?? 5
+  );
+  const [madeToOrder, setMadeToOrder] = useState<boolean>(
+    Boolean(initialProductToEdit?.madeToOrder ?? draft?.madeToOrder ?? false)
+  );
+  const [estimatedPrepHours, setEstimatedPrepHours] = useState<number>(
+    initialProductToEdit?.estimatedPrepHours ?? draft?.estimatedPrepHours ?? 24
+  );
 
   // Pricing Fields
   const [price, setPrice] = useState<number>(initialProductToEdit?.price || draft?.price || 1450);
@@ -283,109 +295,129 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
 
   // Publish Product Handler
   const handlePublish = async () => {
-    console.log('ARTISAN PROFILE BEING USED:', artisanProfile);
-  try {
-    // 1. Find or fallback the selected category in Supabase
-    let categoryId = 'cat-default';
+    setPublishError('');
     try {
-      const { data: categoryData } = await supabase
-        .from('categories')
-        .select('id')
-        .eq('name', category)
-        .maybeSingle();
+      let categoryId = 'cat-default';
+      try {
+        const { data: categoryData } = await supabase
+          .from('categories')
+          .select('id')
+          .eq('name', category)
+          .maybeSingle();
 
-      if (categoryData?.id) {
-        categoryId = categoryData.id;
+        if (categoryData?.id) {
+          categoryId = categoryData.id;
+        }
+      } catch (catErr) {
+        console.warn('Could not query category from database, using fallback:', catErr);
       }
-    } catch (catErr) {
-      console.warn('Could not query category from database, using fallback:', catErr);
-    }
 
-    // 2. Insert the product into Supabase (if available)
-    let savedProductId = `prod_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-    try {
-      const { data: savedProduct, error: productError } = await supabase
-        .from('products')
-        .insert({
-          artisan_id: artisanProfile.id,
-          category_id: categoryId,
-          name: name || 'Handcrafted Heritage Item',
-          description:
-            descriptionEnglish ||
-            'Exquisitely handcrafted by master artisan.',
-          hindi_description:
-            descriptionHindi ||
-            'मास्टर कारीगर द्वारा पारंपरिक विरासत तकनीकों से निर्मित हस्तशिल्प।',
-          price: price,
-          quantity: quantity,
-          material: materials || 'Authentic natural materials',
-          technique: craftTechnique || 'Traditional Indian Handcraft',
-          color: color || 'Natural earth tones',
-          craft_type: category,
-          image_url: enhancedPhoto || originalPhoto || null,
-          status: 'published',
-          ai_generated: true,
-        })
-        .select()
-        .single();
+      // Preserve existing ID and immutable productCode when editing
+      const isEdit = Boolean(initialProductToEdit?.id);
+      let savedProductId =
+        initialProductToEdit?.id || `prod_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const permanentProductCode =
+        initialProductToEdit?.productCode || generateProductCode(existingProductCodes);
 
-      if (!productError && savedProduct?.id) {
-        savedProductId = savedProduct.id;
-        console.log('PRODUCT SAVED TO SUPABASE:', savedProduct);
+      try {
+        if (!isEdit) {
+          const { data: savedProduct, error: productError } = await supabase
+            .from('products')
+            .insert({
+              id: savedProductId,
+              product_code: permanentProductCode,
+              artisan_id: artisanProfile.id,
+              category_id: categoryId,
+              name: name || 'Handcrafted Heritage Item',
+              description: descriptionEnglish || 'Exquisitely handcrafted by master artisan.',
+              hindi_description:
+                descriptionHindi ||
+                'मास्टर कारीगर द्वारा पारंपरिक विरासत तकनीकों से निर्मित हस्तशिल्प।',
+              price: price,
+              quantity: quantity,
+              material: materials || 'Authentic natural materials',
+              technique: craftTechnique || 'Traditional Indian Handcraft',
+              color: color || 'Natural earth tones',
+              craft_type: category,
+              image_url: enhancedPhoto || originalPhoto || null,
+              status: 'published',
+              ai_generated: true,
+            })
+            .select()
+            .single();
+
+          if (!productError && savedProduct?.id) {
+            savedProductId = savedProduct.id;
+          }
+        } else {
+          await supabase
+            .from('products')
+            .update({
+              name: name || 'Handcrafted Heritage Item',
+              description: descriptionEnglish,
+              hindi_description: descriptionHindi,
+              price: price,
+              quantity: quantity,
+              material: materials,
+              technique: craftTechnique,
+              color: color,
+              image_url: enhancedPhoto || originalPhoto || null,
+            })
+            .eq('id', savedProductId);
+        }
+      } catch (saveErr) {
+        console.warn('Database offline or unreachable, continuing with local persistence:', saveErr);
       }
-    } catch (saveErr) {
-      console.warn('Database offline or unreachable, continuing with local persistence:', saveErr);
+
+      const newProduct: Product = {
+        id: savedProductId,
+        productCode: permanentProductCode,
+        name: name || 'Handcrafted Heritage Item',
+        category,
+        materials: materials || 'Authentic natural materials',
+        color: color || 'Natural earth tones',
+        craftTechnique: craftTechnique || 'Traditional Indian Handcraft',
+        descriptionEnglish: descriptionEnglish || 'Exquisitely handcrafted by master artisan.',
+        descriptionHindi: descriptionHindi || 'पारंपरिक विरासत तकनीकों से निर्मित हस्तशिल्प।',
+        tags: Array.isArray(tags) ? tags : [],
+        price: Number(price) || 500,
+        oldPrice: Math.round((Number(price) || 500) * 1.25),
+        suggestedPrice: Number(suggestedPrice) || Number(price) || 500,
+        minPrice: Number(minPrice) || 300,
+        maxPrice: Number(maxPrice) || 1200,
+        quantity: Math.max(0, Number(quantity) || 0),
+        reservedQuantity: initialProductToEdit?.reservedQuantity || 0,
+        madeToOrder,
+        estimatedPrepHours: Math.max(4, Number(estimatedPrepHours) || 24),
+        allowAutoAccept: initialProductToEdit?.allowAutoAccept !== false,
+        status: 'published',
+        emoji: initialProductToEdit?.emoji || '🪷',
+        views: initialProductToEdit?.views || 0,
+        sold: initialProductToEdit?.sold || 0,
+        imageOriginal: originalPhoto,
+        imageEnhanced:
+          enhancedPhoto ||
+          originalPhoto ||
+          'https://images.unsplash.com/photo-1606744824163-985d376605aa?auto=format&fit=crop&q=80&w=800',
+        enhanceMode,
+        artisanId: artisanProfile?.id || 'artisan_default',
+        artisanName: artisanProfile?.name || 'Master Artisan',
+        artisanLocation: artisanProfile?.location || 'India',
+        createdAt: initialProductToEdit?.createdAt || Date.now(),
+        images: [
+          enhancedPhoto ||
+            originalPhoto ||
+            'https://images.unsplash.com/photo-1606744824163-985d376605aa?auto=format&fit=crop&q=80&w=800',
+        ],
+      };
+
+      sessionStorage.removeItem('kalakriti_wizard_draft');
+      onProductPublished(newProduct);
+    } catch (error: any) {
+      console.error('ERROR SAVING PRODUCT:', error);
+      setPublishError(`Unable to publish product: ${error?.message || 'Unknown error'}`);
     }
-
-    // 3. Create the Product object your existing website expects
-    const newProduct: Product = {
-      id: savedProductId,
-      name: name || 'Handcrafted Heritage Item',
-      category,
-      materials: materials || 'Authentic natural materials',
-      color: color || 'Natural earth tones',
-      craftTechnique: craftTechnique || 'Traditional Indian Handcraft',
-      descriptionEnglish:
-        descriptionEnglish ||
-        'Exquisitely handcrafted by master artisan.',
-      descriptionHindi:
-        descriptionHindi ||
-        'पारंपरिक विरासत तकनीकों से निर्मित हस्तशिल्प।',
-      tags: Array.isArray(tags) ? tags : [],
-      price: Number(price) || 500,
-      oldPrice: Math.round((Number(price) || 500) * 1.25),
-      suggestedPrice: Number(suggestedPrice) || Number(price) || 500,
-      minPrice: Number(minPrice) || 300,
-      maxPrice: Number(maxPrice) || 1200,
-      quantity: Number(quantity) || 1,
-      status: 'published',
-      emoji: '🪷',
-      views: 0,
-      sold: 0,
-      imageOriginal: originalPhoto,
-      imageEnhanced: enhancedPhoto || originalPhoto || 'https://images.unsplash.com/photo-1606744824163-985d376605aa?auto=format&fit=crop&q=80&w=800',
-      enhanceMode,
-      artisanId: artisanProfile?.id || 'artisan_default',
-      artisanName: artisanProfile?.name || 'Master Artisan',
-      artisanLocation: artisanProfile?.location || 'India',
-      createdAt: Date.now(),
-      images: [enhancedPhoto || originalPhoto || 'https://images.unsplash.com/photo-1606744824163-985d376605aa?auto=format&fit=crop&q=80&w=800'],
-    };
-
-    sessionStorage.removeItem('kalakriti_wizard_draft');
-
-    // 5. Update the existing dashboard
-    onProductPublished(newProduct);
-
-  } catch (error: any) {
-    console.error('ERROR SAVING PRODUCT:', error);
-    alert(
-      `Unable to publish product: ${
-        error?.message || 'Unknown database error'
-      }`
-    );
-  }
-};
+  };
 
   const handleSafeCancel = () => {
     sessionStorage.removeItem('kalakriti_wizard_draft');
@@ -404,6 +436,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             <h2 className="text-xl sm:text-2xl font-bold font-serif text-[#3E2723]">
               {initialProductToEdit ? 'Edit Product Listing' : 'Add New Craft to Marketplace'}
             </h2>
+            {initialProductToEdit?.productCode && (
+              <span className="inline-block mt-1 text-[11px] font-mono font-bold bg-[#FAF9F7] border border-[#E6D5C3] text-[#8B5E34] px-2.5 py-0.5 rounded-lg">
+                Permanent ID: {initialProductToEdit.productCode}
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -772,11 +809,40 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               <label className="font-bold text-[#8B5E34] block mb-1">Available Stock / Quantity</label>
               <input
                 type="number"
-                min="1"
+                min="0"
                 value={quantity}
-                onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  setQuantity(Number.isNaN(parsed) ? 0 : Math.max(0, parsed));
+                }}
                 className="w-full p-2.5 bg-white border border-[#E6D5C3] rounded-xl text-[#3E2723]"
               />
+            </div>
+
+            <div>
+              <label className="font-bold text-[#8B5E34] block mb-1">Fulfillment Mode & Prep Time</label>
+              <div className="flex items-center gap-3 p-2 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#3E2723] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={madeToOrder}
+                    onChange={(e) => setMadeToOrder(e.target.checked)}
+                    className="accent-[#8B5E34] cursor-pointer"
+                  />
+                  <span>Made to Order</span>
+                </label>
+                <div className="flex items-center gap-1 ml-auto">
+                  <span className="text-[11px] text-[#8C7355]">Prep (hrs):</span>
+                  <input
+                    type="number"
+                    min="4"
+                    max="720"
+                    value={estimatedPrepHours}
+                    onChange={(e) => setEstimatedPrepHours(Math.max(4, parseInt(e.target.value, 10) || 24))}
+                    className="w-16 p-1 bg-white border border-[#E6D5C3] rounded-lg text-xs text-[#3E2723]"
+                  />
+                </div>
+              </div>
             </div>
 
             <div>
@@ -967,6 +1033,13 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               <p className="text-xs font-bold text-[#8B5E34] mt-0.5">₹{price.toLocaleString('en-IN')}</p>
             </div>
           </div>
+
+          {publishError && (
+            <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{publishError}</span>
+            </div>
+          )}
 
           <div className="flex items-center justify-between pt-4 border-t border-[#E6D5C3]">
             <button

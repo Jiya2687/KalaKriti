@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { CartItem, ShippingDetails, Order } from '../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { CartItem, ShippingDetails, Order, Product } from '../types';
 import { UpiPaymentModal } from './UpiPaymentModal';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -11,19 +11,53 @@ import {
   Lock,
   AlertCircle,
   X,
+  CreditCard,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
 
 interface CheckoutViewProps {
   items: CartItem[];
   defaultShipping: ShippingDetails;
-  onOrderPlaced: (newOrder: Order) => void;
+  customerId?: string;
+  products?: Product[];
+  onOrderPlaced: (newOrder: Order, catalogSnapshot?: any[]) => void;
+  onApplyCatalogSnapshot?: (catalogSnapshot: any[]) => void;
+  onCancelOrder?: (orderId: string, reason: string, comments?: string) => void;
   onBackToCart: () => void;
+}
+
+const PENDING_CHECKOUT_KEY = 'kalakriti_pending_checkout';
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if ((window as any).Razorpay) {
+      resolve(true);
+      return;
+    }
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
 }
 
 export const CheckoutView: React.FC<CheckoutViewProps> = ({
   items,
   defaultShipping,
+  customerId = 'cust_current',
+  products = [],
   onOrderPlaced,
+  onApplyCatalogSnapshot,
+  onCancelOrder,
   onBackToCart,
 }) => {
   const { language, t } = useLanguage();
@@ -40,31 +74,129 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     deliveryNotes: defaultShipping?.deliveryNotes || '',
   }));
 
-  const [paymentMethod, setPaymentMethod] = useState<'UPI_QR' | 'UPI_ID' | 'COD'>('UPI_QR');
+  const [paymentMethod, setPaymentMethod] = useState<'RAZORPAY' | 'UPI_QR' | 'COD'>('UPI_QR');
   const [isUpiModalOpen, setIsUpiModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoBanner, setInfoBanner] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState<Order | null>(null);
+  const [recoverableOrder, setRecoverableOrder] = useState<Order | null>(null);
+  const [availabilityIssueOrder, setAvailabilityIssueOrder] = useState<Order | null>(null);
+  const [latestCatalogSnapshot, setLatestCatalogSnapshot] = useState<any[] | undefined>(undefined);
 
-  // Safeguard items array against null/undefined or corrupted records
   const validItems = (Array.isArray(items) ? items : []).filter(
     (item): item is CartItem => Boolean(item && item.product)
   );
 
-  const subtotal = validItems.reduce(
+  const cartFingerprint = useMemo(
+    () =>
+      validItems
+        .map((i) => `${i.product.id}:${i.quantity}:${i.product.price}`)
+        .sort()
+        .join('|'),
+    [validItems]
+  );
+
+  // Persistent idempotency key per cart draft to prevent duplicate orders on refresh/retry
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => {
+    try {
+      const saved = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.idempotencyKey && parsed?.cartFingerprint === cartFingerprint) {
+          return parsed.idempotencyKey;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  });
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.cartFingerprint !== cartFingerprint && cartFingerprint) {
+          const freshKey = `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          setIdempotencyKey(freshKey);
+          sessionStorage.setItem(
+            PENDING_CHECKOUT_KEY,
+            JSON.stringify({ idempotencyKey: freshKey, cartFingerprint })
+          );
+        }
+      } else if (cartFingerprint) {
+        sessionStorage.setItem(
+          PENDING_CHECKOUT_KEY,
+          JSON.stringify({ idempotencyKey, cartFingerprint })
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [cartFingerprint]);
+
+  // Payment Recovery on mount if an order was already created for this idempotencyKey
+  useEffect(() => {
+    const reconcilePending = async () => {
+      try {
+        const saved = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+        if (!saved) return;
+        const parsed = JSON.parse(saved);
+        if (!parsed?.orderId && !parsed?.idempotencyKey) return;
+
+        const res = await fetch('/api/payments/reconcile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            idempotencyKey: parsed.idempotencyKey,
+            orderId: parsed.orderId,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.catalogSnapshot) {
+            setLatestCatalogSnapshot(data.catalogSnapshot);
+            onApplyCatalogSnapshot?.(data.catalogSnapshot);
+          }
+          if (data?.found && data.order) {
+            if (
+              (data.order.paymentStatus === 'Successful' ||
+                data.order.paymentStatus === 'Pending Verification' ||
+                data.order.paymentStatus === 'Pending (On Delivery)') &&
+              data.order.status !== 'Availability Issue'
+            ) {
+              sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+              onOrderPlaced(data.order, data.catalogSnapshot);
+            } else if (data.order.status === 'Availability Issue') {
+              setPendingOrder(data.order);
+              setAvailabilityIssueOrder(data.order);
+            } else if (data.order.status !== 'Cancelled') {
+              setPendingOrder(data.order);
+              setRecoverableOrder(data.order);
+            }
+          }
+        }
+      } catch {
+        // non-fatal if server has not recorded an order yet
+      }
+    };
+    reconcilePending();
+  }, []);
+
+  const displaySubtotal = pendingOrder?.subtotal ?? validItems.reduce(
     (sum, item) => sum + (Number(item.product?.price) || 0) * (Number(item.quantity) || 1),
     0
   );
-  const shippingFee = subtotal > 1999 || subtotal === 0 ? 0 : 99; // Free shipping over 1999
-  const totalAmount = subtotal + shippingFee;
+  const subtotal = displaySubtotal;
+  const shippingFee = pendingOrder?.shippingFee ?? (subtotal > 1999 || subtotal === 0 ? 0 : 99);
+  const totalAmount = pendingOrder?.totalAmount ?? subtotal + shippingFee;
 
-  // Resolve direct artisan UPI recipient
   const firstArtisanName = validItems[0]?.product?.artisanName || 'KalaKriti Artisan Collective';
   const payeeUpi = firstArtisanName
     ? `${firstArtisanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'kalakriti'}@upi`
     : 'kalakriti.artisan@okhdfcbank';
-  const payeeName = firstArtisanName;
-
-  // Generate a stable simulated order ID for this checkout session
-  const [tempOrderId] = useState(() => 'KK' + Math.floor(Math.random() * 900000 + 100000));
 
   if (validItems.length === 0) {
     return (
@@ -89,15 +221,158 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     );
   }
 
-  const handleInitiatePayment = () => {
-    if (validItems.length === 0) {
-      setErrorMsg(
-        language === 'hi'
-          ? 'आपकी टोकरी खाली है।'
-          : 'Cannot checkout with an empty bag.'
+  const syncCatalogAndCreateServerOrder = async (): Promise<Order> => {
+    const syncList = [...products];
+    for (const ci of validItems) {
+      if (!syncList.some((p) => p.id === ci.product.id)) {
+        syncList.push(ci.product);
+      }
+    }
+
+    await fetch('/api/catalog/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ products: syncList }),
+    });
+
+    const checkoutRes = await fetch('/api/orders/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idempotencyKey,
+        customerId,
+        items: validItems.map((i) => ({
+          productId: i.product.id,
+          qty: Number(i.quantity) || 1,
+          clientPrice: Number(i.product.price) || 0,
+        })),
+        shippingDetails: shipping,
+        paymentMethod,
+        clientTotalPaise: Math.round(totalAmount * 100),
+      }),
+    });
+
+    const checkoutData = await checkoutRes.json();
+    if (!checkoutRes.ok || !checkoutData?.order) {
+      throw new Error(checkoutData?.error || 'Server checkout validation failed.');
+    }
+
+    if (checkoutData?.catalogSnapshot) {
+      setLatestCatalogSnapshot(checkoutData.catalogSnapshot);
+      onApplyCatalogSnapshot?.(checkoutData.catalogSnapshot);
+    }
+
+    try {
+      sessionStorage.setItem(
+        PENDING_CHECKOUT_KEY,
+        JSON.stringify({
+          idempotencyKey,
+          cartFingerprint,
+          orderId: checkoutData.order.id,
+        })
       );
+    } catch {
+      // ignore
+    }
+
+    setPendingOrder(checkoutData.order);
+    if (checkoutData.availabilityIssue || checkoutData.order.status === 'Availability Issue') {
+      setAvailabilityIssueOrder(checkoutData.order);
+    } else {
+      setAvailabilityIssueOrder(null);
+    }
+    return checkoutData.order;
+  };
+
+  const clearPendingSessionAndComplete = (finalOrder: Order, snap?: any[]) => {
+    try {
+      sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    } catch {
+      // ignore
+    }
+    setPendingOrder(null);
+    setRecoverableOrder(null);
+    setAvailabilityIssueOrder(null);
+    setIsUpiModalOpen(false);
+    onOrderPlaced(finalOrder, snap || latestCatalogSnapshot);
+  };
+
+  const handleSwapUnavailableItem = async (unavailableProductId: string, replacementProductId: string) => {
+    if (!pendingOrder || isProcessing) return;
+    setIsProcessing(true);
+    setErrorMsg('');
+    try {
+      const updatedItems = pendingOrder.items.map((item) =>
+        item.productId === unavailableProductId
+          ? { productId: replacementProductId, qty: item.qty }
+          : { productId: item.productId, qty: item.qty }
+      );
+      const res = await fetch(`/api/orders/${encodeURIComponent(pendingOrder.id)}/modify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: updatedItems }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.order) {
+        throw new Error(data?.error || 'Failed to update order items.');
+      }
+      if (data.catalogSnapshot) {
+        setLatestCatalogSnapshot(data.catalogSnapshot);
+        onApplyCatalogSnapshot?.(data.catalogSnapshot);
+      }
+      setPendingOrder(data.order);
+      if (data.availabilityIssue || data.order.status === 'Availability Issue') {
+        setAvailabilityIssueOrder(data.order);
+        setInfoBanner('Replacement item still needs review. Please pick another option or cancel.');
+      } else {
+        setAvailabilityIssueOrder(null);
+        setInfoBanner(
+          `Order ${data.order.orderCode} updated to "${data.order.status}"! You can now complete payment.`
+        );
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to swap item.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleCancelAvailabilityIssueOrder = async () => {
+    if (!pendingOrder || isProcessing) return;
+    setIsProcessing(true);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(pendingOrder.id)}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Cancelled due to product availability issue' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.catalogSnapshot) {
+        onApplyCatalogSnapshot?.(data.catalogSnapshot);
+      }
+      if (data?.order && onCancelOrder) {
+        // Keep orders log consistent if needed
+      }
+      sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+      const freshKey = `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      setIdempotencyKey(freshKey);
+      setPendingOrder(null);
+      setAvailabilityIssueOrder(null);
+      setRecoverableOrder(null);
+      setInfoBanner('Order cancelled cleanly. No payment was collected.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleInitiatePayment = async () => {
+    if (isProcessing) return;
+
+    if (validItems.length === 0) {
+      setErrorMsg(language === 'hi' ? 'आपकी टोकरी खाली है।' : 'Cannot checkout with an empty bag.');
       return;
     }
+
     if (
       !shipping?.fullName?.trim() ||
       !shipping?.phone?.trim() ||
@@ -112,100 +387,187 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       );
       return;
     }
-    setErrorMsg('');
 
-    if (paymentMethod === 'UPI_QR' || paymentMethod === 'UPI_ID') {
-      setIsUpiModalOpen(true);
-    } else {
-      // Cash on Delivery
-      finalizeOrder('COD_PENDING');
+    setErrorMsg('');
+    setInfoBanner('');
+    setIsProcessing(true);
+
+    try {
+      const serverOrder = pendingOrder || (await syncCatalogAndCreateServerOrder());
+
+      // Stop BEFORE payment if inventory/availability check failed
+      if (serverOrder.status === 'Availability Issue' || serverOrder.status === 'Cancelled') {
+        setAvailabilityIssueOrder(serverOrder);
+        setErrorMsg(
+          `Order ${serverOrder.orderCode} has a stock availability issue. Please swap with an available craft or cancel below before payment.`
+        );
+        return;
+      }
+
+      if (paymentMethod === 'COD') {
+        const codRes = await fetch('/api/payments/cod', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: serverOrder.id }),
+        });
+        const codData = await codRes.json();
+        if (!codRes.ok || !codData?.order) {
+          throw new Error(codData?.error || 'Could not confirm Cash on Delivery order.');
+        }
+        clearPendingSessionAndComplete(codData.order, codData.catalogSnapshot);
+        return;
+      }
+
+      if (paymentMethod === 'UPI_QR') {
+        setIsUpiModalOpen(true);
+        return;
+      }
+
+      // Razorpay Flow
+      const rpOrderRes = await fetch('/api/payments/razorpay/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: serverOrder.id }),
+      });
+      const rpData = await rpOrderRes.json();
+
+      if (rpOrderRes.status === 503 || rpData?.configured === false) {
+        setInfoBanner(
+          rpData?.error ||
+            'Razorpay server keys are not configured. Please switch to Manual UPI QR (Pending Verification) or Cash on Delivery.'
+        );
+        return;
+      }
+
+      if (rpData?.alreadyPaid && rpData?.order) {
+        clearPendingSessionAndComplete(rpData.order, rpData.catalogSnapshot);
+        return;
+      }
+
+      if (!rpOrderRes.ok || !rpData?.razorpayOrderId) {
+        throw new Error(rpData?.error || 'Unable to initialize Razorpay payment.');
+      }
+
+      const scriptLoaded = await loadRazorpayScript();
+      if (!scriptLoaded || !(window as any).Razorpay) {
+        throw new Error('Could not load Razorpay Checkout script. Please try UPI QR or COD.');
+      }
+
+      const rzp = new (window as any).Razorpay({
+        key: rpData.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: rpData.amountPaise,
+        currency: rpData.currency || 'INR',
+        name: 'KalaKriti Artisan Marketplace',
+        description: `Order ${serverOrder.orderCode || serverOrder.trackingId}`,
+        order_id: rpData.razorpayOrderId,
+        prefill: {
+          name: shipping.fullName,
+          email: shipping.email || '',
+          contact: shipping.phone,
+        },
+        theme: { color: '#8B5E34' },
+        handler: async (response: any) => {
+          try {
+            const verifyRes = await fetch('/api/payments/razorpay/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderId: serverOrder.id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok || !verifyData?.verified || !verifyData?.order) {
+              setErrorMsg(verifyData?.error || 'Payment signature verification failed.');
+              return;
+            }
+            clearPendingSessionAndComplete(verifyData.order, verifyData.catalogSnapshot);
+          } catch (vErr: any) {
+            setErrorMsg(vErr?.message || 'Error verifying Razorpay payment.');
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            if (serverOrder.paymentId) {
+              const failRes = await fetch(`/api/payments/${serverOrder.paymentId}/status`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: 'Cancelled', errorDescription: 'Checkout dismissed by buyer' }),
+              }).catch(() => null);
+              const failData = failRes ? await failRes.json().catch(() => null) : null;
+              if (failData?.catalogSnapshot) {
+                onApplyCatalogSnapshot?.(failData.catalogSnapshot);
+              }
+              if (failData?.order?.status === 'Cancelled') {
+                sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+                setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+                setPendingOrder(null);
+              }
+            }
+            setErrorMsg(
+              language === 'hi'
+                ? 'भुगतान विंडो बंद हो गई और आरक्षित स्टॉक मुक्त कर दिया गया। आप सुरक्षित रूप से पुनः प्रयास कर सकते हैं।'
+                : 'Payment dismissed and reserved stock released cleanly. You can place a fresh attempt anytime.'
+            );
+          },
+        },
+      });
+
+      rzp.on('payment.failed', async (failEvt: any) => {
+        if (serverOrder.paymentId) {
+          const failRes = await fetch(`/api/payments/${serverOrder.paymentId}/status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              status: 'Failed',
+              errorCode: failEvt?.error?.code,
+              errorDescription: failEvt?.error?.description,
+            }),
+          }).catch(() => null);
+          const failData = failRes ? await failRes.json().catch(() => null) : null;
+          if (failData?.catalogSnapshot) {
+            onApplyCatalogSnapshot?.(failData.catalogSnapshot);
+          }
+          if (failData?.order?.status === 'Cancelled') {
+            sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+            setIdempotencyKey(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+            setPendingOrder(null);
+          }
+        }
+        setErrorMsg(failEvt?.error?.description || 'Payment failed at gateway and stock reservation was released.');
+      });
+
+      rzp.open();
+    } catch (err: any) {
+      console.error('Checkout error:', err);
+      setErrorMsg(err?.message || 'Failed to process checkout. Please try again.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
-  const finalizeOrder = (transactionRef: string) => {
-    try {
-      const trackingId = 'KKTRK' + Math.floor(Math.random() * 900000 + 100000);
-      const estDeliveryDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString(
-        language === 'hi' ? 'hi-IN' : 'en-IN',
-        {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-        }
-      );
-
-      const newOrder: Order = {
-        id: 'order_' + Date.now(),
-        customerId: 'cust_current',
-        items: validItems.map((i) => ({
-          productId: i.product.id || 'prod_' + Math.random().toString(36).substring(2, 8),
-          name: i.product.name || 'Handcrafted Artisan Item',
-          price: Number(i.product.price) || 0,
-          qty: Number(i.quantity) || 1,
-          artisanId: i.product.artisanId || 'artisan_1',
-          artisanName: i.product.artisanName || 'Master Artisan',
-          category: i.product.category || 'Home Decor',
-          image: i.product.imageEnhanced || i.product.imageOriginal || undefined,
-          emoji: i.product.emoji || '🪷',
-        })),
-        shippingDetails: {
-          fullName: shipping?.fullName || 'Customer',
-          phone: shipping?.phone || '',
-          email: shipping?.email || '',
-          addressLine1: shipping?.addressLine1 || '',
-          addressLine2: shipping?.addressLine2 || '',
-          city: shipping?.city || 'India',
-          state: shipping?.state || '',
-          pincode: shipping?.pincode || '',
-          landmark: shipping?.landmark || '',
-          deliveryNotes: shipping?.deliveryNotes || '',
-        },
-        subtotal: Number(subtotal) || 0,
-        shippingFee: Number(shippingFee) || 0,
-        totalAmount: Number(totalAmount) || 0,
-        paymentMethod: paymentMethod === 'COD' ? 'Cash on Delivery' : 'UPI QR Payment',
-        paymentStatus: paymentMethod === 'COD' ? 'Pending (On Delivery)' : 'Paid via UPI QR',
-        transactionId: transactionRef || (paymentMethod === 'COD' ? 'COD_PENDING' : 'REF_OK'),
-        status: 'Order Placed',
-        courierPartner: 'BlueDart Express',
-        trackingId,
-        estimatedDelivery: estDeliveryDate,
-        trackingTimeline: [
-          {
-            date: new Date().toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
-              day: 'numeric',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            location: `${shipping?.city || 'Central'} Hub`,
-            title: language === 'hi' ? 'ऑर्डर दर्ज और स्वीकृत हुआ' : 'Order Confirmed & Placed',
-            description:
-              language === 'hi'
-                ? 'कारीगर को सूचना भेज दी गई है और उत्पाद पैकिंग के लिए तैयार किया जा रहा है।'
-                : 'Verified with artisan collective and sent for preparation.',
-            completed: true,
-            current: true,
-          },
-        ],
-        createdAt: Date.now(),
-      };
-
-      setIsUpiModalOpen(false);
-      onOrderPlaced(newOrder);
-    } catch (err) {
-      console.error('Failed to place order:', err);
-      setErrorMsg(
-        language === 'hi'
-          ? 'ऑर्डर दर्ज करने में समस्या आई। कृपया पुनः प्रयास करें।'
-          : 'Failed to process order. Please try again.'
-      );
+  const handleUpiUtrSubmitted = async (utrNumber: string) => {
+    const serverOrder = pendingOrder || (await syncCatalogAndCreateServerOrder());
+    if (serverOrder.status === 'Availability Issue' || serverOrder.status === 'Cancelled') {
+      throw new Error(`Order ${serverOrder.orderCode} cannot be paid while status is "${serverOrder.status}".`);
     }
+    const res = await fetch('/api/payments/upi-manual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: serverOrder.id, utrNumber }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.order) {
+      throw new Error(data?.error || 'Could not record UTR reference.');
+    }
+    clearPendingSessionAndComplete(data.order, latestCatalogSnapshot);
   };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* Top Header Navigation Bar with Exit Button */}
+      {/* Top Header Navigation Bar */}
       <div className="flex items-center justify-between">
         <button
           type="button"
@@ -228,6 +590,111 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         </button>
       </div>
 
+      {/* Availability Issue Banner + Alternatives + Modify / Cancel */}
+      {availabilityIssueOrder && availabilityIssueOrder.status === 'Availability Issue' && (
+        <div className="p-6 bg-amber-50/90 border-2 border-amber-300 rounded-3xl space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber-200 pb-3">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-bold font-serif text-[#3E2723]">
+                  Availability Issue — Order {availabilityIssueOrder.orderCode}
+                </h3>
+                <p className="text-xs text-amber-900 mt-0.5">
+                  No inventory was deducted and no payment was charged. Choose an available handcrafted alternative below or cancel this order.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelAvailabilityIssueOrder}
+              disabled={isProcessing}
+              className="px-3.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-xl cursor-pointer"
+            >
+              Cancel Order
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {(availabilityIssueOrder.availabilityChecks || [])
+              .filter((chk) => !chk.eligible)
+              .map((chk) => (
+                <div key={chk.productId} className="p-4 bg-white border border-amber-200 rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <strong className="text-[#3E2723]">{chk.name}</strong>
+                      <p className="text-[11px] text-red-700 font-medium mt-0.5">{chk.reason}</p>
+                    </div>
+                    <span className="text-[10px] font-bold bg-red-50 text-red-800 border border-red-200 px-2.5 py-0.5 rounded-full">
+                      Requested: {chk.requestedQty} · Available: {chk.availableQty}
+                    </span>
+                  </div>
+
+                  {chk.alternatives && chk.alternatives.length > 0 ? (
+                    <div className="space-y-2 pt-2 border-t border-[#E6D5C3]">
+                      <p className="text-[11px] font-bold text-[#8B5E34] uppercase tracking-wider">
+                        Available Handcrafted Alternatives (No silent swap — click to choose):
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {chk.alternatives.map((alt) => (
+                          <div
+                            key={alt.id}
+                            className="p-2.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#3E2723] truncate">{alt.name}</p>
+                              <p className="text-[10px] text-[#8C7355]">
+                                ₹{alt.price.toLocaleString('en-IN')} · {alt.artisanName} · {alt.availableQuantity ?? alt.quantity} ready
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isProcessing}
+                              onClick={() => handleSwapUnavailableItem(chk.productId, alt.id)}
+                              className="px-2.5 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-[11px] font-bold rounded-lg shrink-0 cursor-pointer"
+                            >
+                              Swap Craft
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#8C7355]">
+                      No matching in-stock alternatives are currently available in this category.
+                    </p>
+                  )}
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Payment Recovery Banner if interrupted session exists */}
+      {recoverableOrder && !availabilityIssueOrder && (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+          <div className="flex items-center gap-2">
+            <RefreshCw className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong>
+                {language === 'hi' ? 'अधूरा चेकआउट पुनर्प्राप्त:' : 'Recovered Checkout Session:'}
+              </strong>{' '}
+              Order <strong>{recoverableOrder.orderCode || recoverableOrder.trackingId}</strong> ({recoverableOrder.status} · {recoverableOrder.paymentStatus}).{' '}
+              {language === 'hi'
+                ? 'डुप्लीकेट ऑर्डर से बचने के लिए इसी ऑर्डर का भुगतान पूरा करें।'
+                : 'Complete payment below without creating a duplicate order.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecoverableOrder(null)}
+            className="text-[11px] font-bold underline cursor-pointer"
+          >
+            {language === 'hi' ? 'छुपाएं' : 'Dismiss'}
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left 2 Columns: Shipping Details & Payment Selection */}
         <div className="lg:col-span-2 space-y-6">
@@ -243,8 +710,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="p-3 bg-[#F5F1EE] text-[#8B5E34] border border-[#E6D5C3] rounded-xl text-xs flex items-center gap-2 font-medium">
-                <AlertCircle className="w-4 h-4" /> {errorMsg}
+              <div className="p-3 bg-red-50 text-red-800 border border-red-200 rounded-xl text-xs flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0" /> {errorMsg}
+              </div>
+            )}
+
+            {infoBanner && (
+              <div className="p-3 bg-amber-50 text-amber-900 border border-amber-200 rounded-xl text-xs flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" /> {infoBanner}
               </div>
             )}
 
@@ -365,12 +838,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <QrCode className="w-5 h-5 text-[#8B5E34]" /> {t.paymentMethod}
               </h2>
               <span className="text-xs text-[#8B5E34] font-semibold bg-[#F5F1EE] border border-[#E6D5C3] px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                <Lock className="w-3 h-3" /> {language === 'hi' ? '100% सुरक्षित' : '100% Secure'}
+                <Lock className="w-3 h-3" /> {language === 'hi' ? 'सत्यापित चेकआउट' : 'Server Verified Pricing'}
               </span>
             </div>
 
             <div className="space-y-3">
-              {/* Option 1: UPI QR (Recommended) */}
+              {/* Option 1: Direct Artisan UPI QR (Manual Verification) */}
               <div
                 role="button"
                 tabIndex={0}
@@ -396,22 +869,69 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                   className="mt-1 accent-[#8B5E34] cursor-pointer"
                 />
                 <div className="flex-1">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-1">
                     <strong className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
-                      {t.payViaUpi}{' '}
+                      {t.payViaUpi}
                       <span className="text-[10px] bg-[#8B5E34] text-white px-2 py-0.2 rounded-md">
-                        {language === 'hi' ? '0% शुल्क' : 'Zero Fee'}
+                        {language === 'hi' ? 'UTR सत्यापन' : 'Manual UTR Check'}
                       </span>
                     </strong>
                     <span className="text-[11px] font-bold text-[#8B5E34]">
                       GPay / PhonePe / Paytm
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#8C7355] mt-0.5">{t.scanUpiQrDesc}</p>
+                  <p className="text-[11px] text-[#8C7355] mt-0.5">
+                    {language === 'hi'
+                      ? 'सीधे कारीगर की UPI ID पर भुगतान कर 12-अंकीय UTR दर्ज करें (स्थिति: सत्यापन लंबित)।'
+                      : 'Scan & pay directly to artisan UPI ID and submit 12-digit UTR (recorded as Pending Verification).'}
+                  </p>
                 </div>
               </div>
 
-              {/* Option 2: Cash on Delivery */}
+              {/* Option 2: Razorpay Gateway */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setPaymentMethod('RAZORPAY')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setPaymentMethod('RAZORPAY');
+                  }
+                }}
+                className={`flex items-start gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-all ${
+                  paymentMethod === 'RAZORPAY'
+                    ? 'border-[#8B5E34] bg-[#FAF9F7] shadow-xs'
+                    : 'border-[#E6D5C3] bg-white hover:bg-[#FAF9F7]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="payment"
+                  checked={paymentMethod === 'RAZORPAY'}
+                  onChange={() => setPaymentMethod('RAZORPAY')}
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-1 accent-[#8B5E34] cursor-pointer"
+                />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between flex-wrap gap-1">
+                    <strong className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
+                      <CreditCard className="w-3.5 h-3.5 text-[#8B5E34]" />
+                      {language === 'hi' ? 'रेज़रपे गेटवे (UPI / कार्ड / नेटबैंकिंग)' : 'Razorpay Gateway (Cards / UPI / NetBanking)'}
+                    </strong>
+                    <span className="text-[10px] font-bold text-[#244238] bg-[#EAF2ED] border border-[#244238]/20 px-2 py-0.5 rounded-md">
+                      HMAC Verified
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#8C7355] mt-0.5">
+                    {language === 'hi'
+                      ? 'सर्वर द्वारा हस्ताक्षर सत्यापित भुगतान (RAZORPAY_KEY_ID आवश्यक)।'
+                      : 'Gateway signature verified on server (requires server Razorpay keys configured).'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Option 3: Cash on Delivery */}
               <div
                 role="button"
                 tabIndex={0}
@@ -454,43 +974,83 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           <div className="p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-5 sticky top-24">
             <h3 className="text-base font-bold font-serif text-[#3E2723] pb-3 border-b border-[#E6D5C3]">
               {language === 'hi'
-                ? `ऑर्डर सारांश (${validItems.length} वस्तुएं)`
-                : `Order Summary (${validItems.length} items)`}
+                ? `ऑर्डर सारांश (${(pendingOrder?.items?.length || validItems.length)} वस्तुएं)`
+                : `Order Summary (${pendingOrder?.items?.length || validItems.length} items)`}
             </h3>
 
             <div className="max-h-60 overflow-y-auto space-y-3 divide-y divide-[#E6D5C3] pr-1">
-              {validItems.map((item, idx) => (
-                <div key={item.product?.id || idx} className="flex items-center gap-3 pt-3 first:pt-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#F5F1EE] border border-[#E6D5C3] flex items-center justify-center shrink-0">
-                    {item.product?.imageEnhanced ? (
-                      <img
-                        src={item.product.imageEnhanced}
-                        alt={item.product.name || 'Product'}
-                        className="w-full h-full object-cover rounded-xl"
-                      />
-                    ) : item.product?.imageOriginal ? (
-                      <img
-                        src={item.product.imageOriginal}
-                        alt={item.product.name || 'Product'}
-                        className="w-full h-full object-cover rounded-xl"
-                      />
-                    ) : (
-                      <span>{item.product?.emoji || '🪷'}</span>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-[#3E2723] truncate">
-                      {item.product?.name || 'Handmade Craft'}
-                    </p>
-                    <p className="text-[10px] text-[#8C7355]">
-                      {language === 'hi' ? 'कारीगर' : 'By'} {item.product?.artisanName || 'Artisan'}
-                    </p>
-                    <p className="text-xs font-semibold font-serif text-[#8B5E34]">
-                      ₹{(Number(item.product?.price) || 0).toLocaleString('en-IN')} × {item.quantity || 1}
-                    </p>
-                  </div>
-                </div>
-              ))}
+              {pendingOrder?.items?.length
+                ? pendingOrder.items.map((item, idx) => {
+                    const matchedProduct =
+                      products.find((p) => p.id === item.productId) ||
+                      validItems.find((vi) => vi.product.id === item.productId)?.product;
+                    return (
+                      <div key={item.productId || idx} className="flex items-center gap-3 pt-3 first:pt-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#F5F1EE] border border-[#E6D5C3] flex items-center justify-center shrink-0">
+                          {matchedProduct?.imageEnhanced ? (
+                            <img
+                              src={matchedProduct.imageEnhanced}
+                              alt={item.name || 'Product'}
+                              className="w-full h-full object-cover rounded-xl"
+                            />
+                          ) : matchedProduct?.imageOriginal ? (
+                            <img
+                              src={matchedProduct.imageOriginal}
+                              alt={item.name || 'Product'}
+                              className="w-full h-full object-cover rounded-xl"
+                            />
+                          ) : (
+                            <span>{matchedProduct?.emoji || item.emoji || '🪷'}</span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-[#3E2723] truncate">
+                            {item.name || 'Handmade Craft'}
+                          </p>
+                          <p className="text-[10px] text-[#8C7355]">
+                            {item.productCode ? `${item.productCode} · ` : ''}
+                            {language === 'hi' ? 'कारीगर' : 'By'} {item.artisanName || 'Artisan'}
+                          </p>
+                          <p className="text-xs font-semibold font-serif text-[#8B5E34]">
+                            ₹{(Number(item.price) || 0).toLocaleString('en-IN')} × {item.qty || 1}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                : validItems.map((item, idx) => (
+                    <div key={item.product?.id || idx} className="flex items-center gap-3 pt-3 first:pt-0">
+                      <div className="w-10 h-10 rounded-xl bg-[#F5F1EE] border border-[#E6D5C3] flex items-center justify-center shrink-0">
+                        {item.product?.imageEnhanced ? (
+                          <img
+                            src={item.product.imageEnhanced}
+                            alt={item.product.name || 'Product'}
+                            className="w-full h-full object-cover rounded-xl"
+                          />
+                        ) : item.product?.imageOriginal ? (
+                          <img
+                            src={item.product.imageOriginal}
+                            alt={item.product.name || 'Product'}
+                            className="w-full h-full object-cover rounded-xl"
+                          />
+                        ) : (
+                          <span>{item.product?.emoji || '🪷'}</span>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-[#3E2723] truncate">
+                          {item.product?.name || 'Handmade Craft'}
+                        </p>
+                        <p className="text-[10px] text-[#8C7355]">
+                          {item.product?.productCode ? `${item.product.productCode} · ` : ''}
+                          {language === 'hi' ? 'कारीगर' : 'By'} {item.product?.artisanName || 'Artisan'}
+                        </p>
+                        <p className="text-xs font-semibold font-serif text-[#8B5E34]">
+                          ₹{(Number(item.product?.price) || 0).toLocaleString('en-IN')} × {item.quantity || 1}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
             </div>
 
             <div className="space-y-2 pt-3 border-t border-[#E6D5C3] text-xs text-[#8C7355]">
@@ -512,17 +1072,48 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               </div>
             </div>
 
+            {/* Automated Availability & Acceptance Preview */}
+            {pendingOrder && pendingOrder.status !== 'Availability Issue' && (
+              <div className="p-3 bg-[#FAF6F0] border border-[#E6D5C3] rounded-2xl text-[11px] space-y-1">
+                <div className="flex items-center justify-between font-bold text-[#3E2723]">
+                  <span>{pendingOrder.orderCode}</span>
+                  <span className="text-[#8B5E34]">{pendingOrder.status}</span>
+                </div>
+                {pendingOrder.expectedPrepText && (
+                  <p className="text-[#6D5843]">
+                    Prep Time: <strong>{pendingOrder.expectedPrepText}</strong> · Est. Delivery: <strong>{pendingOrder.estimatedDelivery}</strong>
+                  </p>
+                )}
+                {pendingOrder.aiAvailabilityNote && (
+                  <p className="text-[10px] text-[#8C7355] italic">{pendingOrder.aiAvailabilityNote}</p>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
+              disabled={isProcessing || Boolean(availabilityIssueOrder)}
               onClick={handleInitiatePayment}
-              className="w-full py-3.5 px-4 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-2xl shadow-md hover:scale-[1.02] active:scale-98 transition-all flex items-center justify-center gap-2"
+              className="w-full py-3.5 px-4 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] disabled:opacity-60 rounded-2xl shadow-md hover:scale-[1.01] active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              {paymentMethod === 'UPI_QR' ? (
+              {isProcessing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{language === 'hi' ? 'प्रक्रिया जारी है...' : 'Verifying Availability...'}</span>
+                </>
+              ) : paymentMethod === 'UPI_QR' ? (
                 <>
                   <QrCode className="w-4 h-4" />{' '}
                   {language === 'hi'
                     ? `स्कैन करें और UPI से ₹${totalAmount.toLocaleString('en-IN')} भुगतान करें`
                     : `Scan & Pay ₹${totalAmount.toLocaleString('en-IN')} via UPI`}
+                </>
+              ) : paymentMethod === 'RAZORPAY' ? (
+                <>
+                  <CreditCard className="w-4 h-4" />{' '}
+                  {language === 'hi'
+                    ? `रेज़रपे से ₹${totalAmount.toLocaleString('en-IN')} भुगतान करें`
+                    : `Pay ₹${totalAmount.toLocaleString('en-IN')} via Razorpay`}
                 </>
               ) : (
                 <>
@@ -535,8 +1126,8 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <ShieldCheck className="w-4 h-4 text-[#8B5E34] shrink-0" />
               <span>
                 {language === 'hi'
-                  ? 'आपको और संबंधित कारीगर दोनों को तुरंत ऑर्डर अलर्ट और लाइव ट्रैकिंग विवरण प्राप्त होगा।'
-                  : 'Both you and the artisans will receive instant order confirmation and live dispatch updates.'}
+                  ? 'अद्वितीय KK-2026 ऑर्डर ID, स्वचालित स्टॉक जांच और त्वरित कारीगर असाइनमेंट।'
+                  : 'Atomic stock check, unique KK-2026 Order ID generation, and instant artisan verification.'}
               </span>
             </div>
           </div>
@@ -549,9 +1140,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         onClose={() => setIsUpiModalOpen(false)}
         amount={totalAmount}
         payeeUpiId={payeeUpi}
-        payeeName={payeeName}
-        orderId={tempOrderId}
-        onPaymentSuccess={(utr) => finalizeOrder(utr)}
+        payeeName={firstArtisanName}
+        orderId={pendingOrder?.id}
+        orderCode={pendingOrder?.orderCode}
+        onPaymentSuccess={handleUpiUtrSubmitted}
       />
     </div>
   );

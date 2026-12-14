@@ -34,9 +34,9 @@ interface DeliveryTrackingProps {
 }
 
 const STEPS: { status: OrderStatus; label: string; icon: any; desc: string }[] = [
-  { status: 'Order Placed', label: 'Order Confirmed', icon: CheckCircle2, desc: 'Verified & sent to artisan' },
-  { status: 'Accepted by Artisan', label: 'Accepted & Packing', icon: Package, desc: 'Artisan crafting & packing' },
-  { status: 'Packed & Dispatched', label: 'Dispatched', icon: Truck, desc: 'Handed over to courier partner' },
+  { status: 'Confirmed', label: 'Order Confirmed', icon: CheckCircle2, desc: 'Availability verified & accepted' },
+  { status: 'Preparing', label: 'Preparing Craft', icon: Package, desc: 'Artisan crafting & quality check' },
+  { status: 'Shipped', label: 'Dispatched', icon: Truck, desc: 'Handed over to courier partner' },
   { status: 'In Transit', label: 'In Transit', icon: Clock, desc: 'En route between regional sorting hubs' },
   { status: 'Out for Delivery', label: 'Out for Delivery', icon: MapPin, desc: 'Reaching your address today' },
   { status: 'Delivered', label: 'Delivered', icon: CheckCircle2, desc: 'Handed over safely' },
@@ -56,10 +56,19 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
   const [showReturnExchangeModal, setShowReturnExchangeModal] = useState(false);
   const [returnExchangeMode, setReturnExchangeMode] = useState<'return' | 'exchange'>('return');
 
-  const isCancellable =
-    order.status === 'Order Placed' ||
-    order.status === 'Accepted by Artisan' ||
-    order.status === 'Packed & Dispatched';
+  const isCancellable = [
+    'Availability Check Pending',
+    'Confirmed',
+    'Production Confirmed',
+    'Artisan Confirmation Required',
+    'Availability Issue',
+    'Payment Pending',
+    'Preparing',
+    'Ready for Dispatch',
+    'Order Placed',
+    'Accepted by Artisan',
+    'Packed & Dispatched',
+  ].includes(order.status);
 
   const isReturnExchangeEligible = order.status === 'Delivered';
 
@@ -75,13 +84,29 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
 
   const getStepIndex = (status: OrderStatus) => {
     switch (status) {
-      case 'Order Placed': return 0;
-      case 'Accepted by Artisan': return 1;
-      case 'Packed & Dispatched': return 2;
-      case 'In Transit': return 3;
-      case 'Out for Delivery': return 4;
-      case 'Delivered': return 5;
-      default: return 0;
+      case 'Availability Check Pending':
+      case 'Artisan Confirmation Required':
+      case 'Availability Issue':
+      case 'Payment Pending':
+      case 'Confirmed':
+      case 'Production Confirmed':
+      case 'Order Placed':
+        return 0;
+      case 'Preparing':
+      case 'Ready for Dispatch':
+      case 'Accepted by Artisan':
+        return 1;
+      case 'Shipped':
+      case 'Packed & Dispatched':
+        return 2;
+      case 'In Transit':
+        return 3;
+      case 'Out for Delivery':
+        return 4;
+      case 'Delivered':
+        return 5;
+      default:
+        return 0;
     }
   };
 
@@ -128,28 +153,47 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
         {/* Top Tracking Header */}
         <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#E6D5C3]">
           <div>
-            <span
-              className={`text-xs uppercase tracking-wider font-bold px-2.5 py-1 rounded-md border ${
-                isCancelled
-                  ? 'bg-red-50 text-red-800 border-red-200'
-                  : isReturnActive
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : isExchangeActive
-                  ? 'bg-blue-50 text-blue-800 border-blue-200'
-                  : 'bg-[#F5F1EE] text-[#8B5E34] border-[#E6D5C3]'
-              }`}
-            >
-              {order.status}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`text-xs uppercase tracking-wider font-bold px-2.5 py-1 rounded-md border ${
+                  isCancelled
+                    ? 'bg-red-50 text-red-800 border-red-200'
+                    : isReturnActive
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : isExchangeActive
+                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                    : 'bg-[#F5F1EE] text-[#8B5E34] border-[#E6D5C3]'
+                }`}
+              >
+                {order.status}
+              </span>
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#FAF9F7] border border-[#E6D5C3] text-[#3E2723]">
+                {language === 'hi' ? 'भुगतान:' : 'Payment:'} {order.paymentStatus}
+              </span>
+              {order.autoAccepted && (
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800">
+                  ✓ AI Auto-Accepted
+                </span>
+              )}
+              {order.availabilityStatus && (
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#FAF6F0] border border-[#E6D5C3] text-[#6D5843] capitalize">
+                  Availability: {order.availabilityStatus.replace(/_/g, ' ')}
+                </span>
+              )}
+            </div>
             <h2 className="text-2xl font-bold font-serif text-[#3E2723] mt-2">
-              {t.orderId} #{order.trackingId}
+              {t.orderId}: {order.orderCode || `#${order.trackingId}`}
             </h2>
             <p className="text-xs text-[#8C7355] mt-0.5">
               {new Date(order.createdAt).toLocaleDateString(
                 language === 'hi' ? 'hi-IN' : 'en-IN',
                 { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
               )}
+              {order.expectedPrepText ? ` · Prep: ${order.expectedPrepText}` : ''}
             </p>
+            {order.aiAvailabilityNote && (
+              <p className="text-[11px] text-[#6D5843] italic mt-1">{order.aiAvailabilityNote}</p>
+            )}
           </div>
 
           <div className="flex flex-col sm:items-end gap-1.5">
@@ -166,9 +210,17 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                 {copiedId ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
-            <span className="text-xs text-[#3E2723] font-medium flex items-center gap-1">
+            <span className="text-xs text-[#3E2723] font-medium flex items-center gap-1 flex-wrap justify-end">
               <Truck className="w-3.5 h-3.5 text-[#8B5E34]" /> {t.courierPartner}: <strong className="text-[#3E2723]">{order.courierPartner}</strong>
+              {order.courierAutoAssigned && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  Auto-Assigned
+                </span>
+              )}
             </span>
+            {order.courierHub && (
+              <span className="text-[11px] text-[#6D5843]">{order.courierHub}</span>
+            )}
             {!isCancelled && (
               <span className="text-xs text-[#8B5E34] font-semibold">
                 {t.estimatedArrival}: {order.estimatedDelivery}
@@ -176,6 +228,18 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
             )}
           </div>
         </div>
+
+        {/* Honest Manual Tracking Mode Notice when live courier API is not configured */}
+        {!order.liveCourierEnabled && !isCancelled && (
+          <div className="p-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-[11px] text-[#6D5843] flex items-center gap-2">
+            <Info className="w-4 h-4 text-[#8B5E34] shrink-0" />
+            <span>
+              {language === 'hi'
+                ? 'मैनुअल ट्रैकिंग मोड: लाइव कूरियर API एकीकृत नहीं है — डिलीवरी चरण कारीगर द्वारा मैन्युअल रूप से अपडेट किए जाते हैं।'
+                : 'Manual Tracking Mode: Live courier API integration is not enabled — shipment milestones below are updated directly by the artisan.'}
+            </span>
+          </div>
+        )}
 
         {/* Cancellation Notice Banner */}
         {isCancelled && order.cancellationDetails && (
@@ -186,7 +250,9 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                 {language === 'hi' ? 'ऑर्डर सफलतापूर्वक रद्द कर दिया गया है' : 'Order Has Been Cancelled'}
               </span>
               <span className="text-[11px] font-bold text-red-800 bg-red-100/80 px-2 py-0.5 rounded-md">
-                {language === 'hi' ? '100% रिफंड शुरू' : '100% Refund Initiated'}
+                {order.refundStatus === 'Not Applicable' || order.cancellationDetails.refundStatus === 'Not Applicable'
+                  ? (language === 'hi' ? 'रिफंड लागू नहीं (असत्यापित/सीओडी)' : 'No Refund Needed (Unpaid/Unverified)')
+                  : order.refundStatus || order.cancellationDetails.refundStatus || 'Refund Pending'}
               </span>
             </div>
             <p className="text-xs text-red-800">
@@ -198,11 +264,15 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
               </p>
             )}
             <div className="text-[11px] text-red-900 pt-1 border-t border-red-200 flex items-center gap-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-green-700" />
+              <ShieldCheck className="w-3.5 h-3.5 text-green-700 shrink-0" />
               <span>
-                {language === 'hi'
-                  ? `₹${order.totalAmount.toLocaleString('en-IN')} की पूरी राशि आपके मूल UPI / भुगतान खाते में 1-2 कार्य दिवसों में जमा कर दी जाएगी।`
-                  : `Full amount of ₹${order.totalAmount.toLocaleString('en-IN')} will reflect in your payment source within 1-2 business days.`}
+                {order.refundStatus === 'Not Applicable' || order.cancellationDetails.refundStatus === 'Not Applicable'
+                  ? (language === 'hi'
+                      ? 'यह ऑर्डर सत्यापित भुगतान के बिना था, इसलिए किसी मौद्रिक रिफंड की आवश्यकता नहीं है।'
+                      : 'This order did not have a verified settled payment, so no monetary refund is required.')
+                  : (language === 'hi'
+                      ? `₹${order.totalAmount.toLocaleString('en-IN')} की रिफंड प्रक्रिया शुरू हो चुकी है (${order.refundStatus || 'Refund Pending'})।`
+                      : `Refund of ₹${order.totalAmount.toLocaleString('en-IN')} has been recorded (${order.refundStatus || 'Refund Pending'}).`)}
               </span>
             </div>
           </div>

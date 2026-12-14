@@ -1,203 +1,409 @@
-import React, { useState } from 'react';
-import { ArtisanProfile, Product, Order } from '../types';
+import React, { useState, useMemo } from 'react';
+import { ArtisanProfile, Product, Order, ProductReview } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import {
-  TrendingUp,
   Award,
   Calendar,
-  IndianRupee,
   Package,
   Printer,
   CheckCircle2,
   Sparkles,
   MapPin,
   Star,
-  Download,
   ShieldCheck,
-  Leaf,
   Clock,
   ArrowUpRight,
   BarChart3,
-  Flame,
-  FileText,
+  Eye,
   X,
-  Share2,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 
 interface ArtisanAnnualReportProps {
   profile: ArtisanProfile;
   products: Product[];
   orders: Order[];
+  reviews?: ProductReview[];
   onEditProfile?: () => void;
 }
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const QUARTER_LABELS = ['Q1 (Jan-Mar)', 'Q2 (Apr-Jun)', 'Q3 (Jul-Sep)', 'Q4 (Oct-Dec)'];
 
 export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
   profile,
   products,
   orders,
+  reviews = [],
   onEditProfile,
 }) => {
   const { language } = useLanguage();
   const [selectedYear, setSelectedYear] = useState<'2026' | '2025' | '2024'>('2026');
+  const [progressionMode, setProgressionMode] = useState<'monthly' | 'quarterly'>('monthly');
   const [showCertificateModal, setShowCertificateModal] = useState(false);
 
-  // Calculate live 2026 stats from actual app data
-  const myProducts = products.filter(
-    (p) => p.artisanId === profile.id || p.artisanName === profile.name
+  // AI Business Insights state
+  const [aiInsights, setAiInsights] = useState<string[] | null>(null);
+  const [aiInsightsLoading, setAiInsightsLoading] = useState(false);
+  const [aiInsightsError, setAiInsightsError] = useState<string | null>(null);
+
+  const analytics = useMemo(() => {
+    const myProducts = products.filter(
+      (p) => p.artisanId === profile.id || p.artisanName === profile.name
+    );
+    const myProductIds = new Set(myProducts.map((p) => p.id));
+    const productById = new Map(myProducts.map((p) => [p.id, p]));
+
+    const targetYearNum = parseInt(selectedYear, 10);
+
+    interface AttributedOrder {
+      order: Order;
+      createdDate: Date;
+      monthIndex: number; // 0..11
+      quarterIndex: number; // 0..3
+      lineRevenue: number;
+      units: number;
+      items: Order['items'];
+      isCancelledOrFailed: boolean;
+      isRefunded: boolean;
+      isVerifiedPaid: boolean;
+      isPendingOrCod: boolean;
+    }
+
+    const yearOrders: AttributedOrder[] = [];
+
+    for (const order of orders) {
+      const artisanItems = (order.items || []).filter(
+        (i) =>
+          i.artisanId === profile.id ||
+          i.artisanName === profile.name ||
+          myProductIds.has(i.productId)
+      );
+      if (artisanItems.length === 0) continue;
+
+      const createdDate = new Date(order.createdAt || Date.now());
+      if (createdDate.getFullYear() !== targetYearNum) continue;
+
+      const lineRevenue = artisanItems.reduce((sum, i) => {
+        if (typeof i.lineTotalPaise === 'number' && i.lineTotalPaise >= 0) {
+          return sum + i.lineTotalPaise / 100;
+        }
+        return sum + (Number(i.price) || 0) * (Number(i.qty) || 1);
+      }, 0);
+
+      const units = artisanItems.reduce((sum, i) => sum + (Number(i.qty) || 1), 0);
+      const isCancelledOrFailed =
+        order.status === 'Cancelled' ||
+        order.paymentStatus === 'Failed' ||
+        order.paymentStatus === 'Cancelled';
+      const isRefunded =
+        order.status === 'Returned & Refunded' ||
+        order.paymentStatus === 'Refunded' ||
+        order.refundStatus === 'Refunded';
+      const isVerifiedPaid = !isCancelledOrFailed && !isRefunded && order.paymentStatus === 'Successful';
+      const isPendingOrCod = !isCancelledOrFailed && !isRefunded && !isVerifiedPaid;
+
+      const monthIndex = createdDate.getMonth();
+      const quarterIndex = Math.floor(monthIndex / 3);
+
+      yearOrders.push({
+        order,
+        createdDate,
+        monthIndex,
+        quarterIndex,
+        lineRevenue,
+        units,
+        items: artisanItems,
+        isCancelledOrFailed,
+        isRefunded,
+        isVerifiedPaid,
+        isPendingOrCod,
+      });
+    }
+
+    // Core totals
+    let grossOrderValue = 0;
+    let verifiedPaidRevenue = 0;
+    let pendingCodRevenue = 0;
+    let refundedAmount = 0;
+    let totalOrders = yearOrders.length;
+    let deliveredOrders = 0;
+    let pendingOrders = 0;
+    let cancelledRefundedOrders = 0;
+    let unitsSold = 0;
+
+    const productSales = new Map<string, { name: string; units: number; revenue: number }>();
+    const categorySales = new Map<string, number>();
+    const statesSet = new Set<string>();
+
+    for (const entry of yearOrders) {
+      if (entry.isCancelledOrFailed || entry.isRefunded) {
+        cancelledRefundedOrders += 1;
+        if (entry.isRefunded) {
+          refundedAmount += entry.lineRevenue;
+        }
+        continue;
+      }
+
+      grossOrderValue += entry.lineRevenue;
+      unitsSold += entry.units;
+
+      if (entry.isVerifiedPaid) {
+        verifiedPaidRevenue += entry.lineRevenue;
+      } else if (entry.isPendingOrCod) {
+        pendingCodRevenue += entry.lineRevenue;
+      }
+
+      if (entry.order.status === 'Delivered') {
+        deliveredOrders += 1;
+      } else {
+        pendingOrders += 1;
+      }
+
+      const st = entry.order.shippingDetails?.state?.trim();
+      if (st) statesSet.add(st);
+
+      for (const item of entry.items) {
+        const rev =
+          typeof item.lineTotalPaise === 'number'
+            ? item.lineTotalPaise / 100
+            : (Number(item.price) || 0) * (Number(item.qty) || 1);
+        const qty = Number(item.qty) || 1;
+        const existing = productSales.get(item.productId) || {
+          name: item.name,
+          units: 0,
+          revenue: 0,
+        };
+        existing.units += qty;
+        existing.revenue += rev;
+        productSales.set(item.productId, existing);
+
+        const cat = item.category || productById.get(item.productId)?.category || 'Handicrafts';
+        categorySales.set(cat, (categorySales.get(cat) || 0) + rev);
+      }
+    }
+
+    const activeOrdersCount = totalOrders - cancelledRefundedOrders;
+    const netEarnedRevenue = Math.max(0, verifiedPaidRevenue);
+    const averageOrderValue = activeOrdersCount > 0 ? Math.round(grossOrderValue / activeOrdersCount) : 0;
+    const zeroCommissionSaved = Math.round(verifiedPaidRevenue * 0.18);
+
+    // Best-selling product & category
+    const sortedProducts = Array.from(productSales.values()).sort(
+      (a, b) => b.revenue - a.revenue || b.units - a.units
+    );
+    const bestSellingProduct = sortedProducts[0]?.name || 'No sales yet';
+
+    const sortedCategories = Array.from(categorySales.entries()).sort((a, b) => b[1] - a[1]);
+    const bestCategory = sortedCategories[0]?.[0] || 'No sales yet';
+
+    // Product views & conversion
+    const totalProductViews = myProducts.reduce((sum, p) => sum + (Number(p.views) || 0), 0);
+    const conversionRate =
+      totalProductViews > 0 ? ((activeOrdersCount / totalProductViews) * 100).toFixed(1) : null;
+
+    // Customer Reviews
+    const myReviews = reviews.filter((r) => myProductIds.has(r.productId));
+    const avgRating =
+      myReviews.length > 0
+        ? Math.round((myReviews.reduce((s, r) => s + r.rating, 0) / myReviews.length) * 10) / 10
+        : null;
+
+    // Build Monthly breakdown (Jan–Dec)
+    const monthlyRows = MONTH_NAMES.map((label, idx) => {
+      const bucket = yearOrders.filter((o) => o.monthIndex === idx);
+      let gross = 0;
+      let paid = 0;
+      let pending = 0;
+      let refunded = 0;
+      let units = 0;
+      let activeCount = 0;
+      const topMap = new Map<string, number>();
+
+      for (const e of bucket) {
+        if (e.isCancelledOrFailed || e.isRefunded) {
+          if (e.isRefunded) refunded += e.lineRevenue;
+          continue;
+        }
+        activeCount += 1;
+        gross += e.lineRevenue;
+        units += e.units;
+        if (e.isVerifiedPaid) paid += e.lineRevenue;
+        else pending += e.lineRevenue;
+        for (const it of e.items) {
+          const r =
+            typeof it.lineTotalPaise === 'number'
+              ? it.lineTotalPaise / 100
+              : (Number(it.price) || 0) * (Number(it.qty) || 1);
+          topMap.set(it.name, (topMap.get(it.name) || 0) + r);
+        }
+      }
+      const topProd =
+        Array.from(topMap.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
+
+      return {
+        label,
+        orders: activeCount,
+        totalPeriodOrders: bucket.length,
+        units,
+        gross,
+        paid,
+        pending,
+        refunded,
+        topProduct: topProd,
+      };
+    });
+
+    // Build Quarterly breakdown (Q1–Q4)
+    const quarterlyRows = QUARTER_LABELS.map((label, qIdx) => {
+      const slice = monthlyRows.slice(qIdx * 3, qIdx * 3 + 3);
+      const bucket = yearOrders.filter((o) => o.quarterIndex === qIdx);
+      const topMap = new Map<string, number>();
+      for (const e of bucket) {
+        if (e.isCancelledOrFailed || e.isRefunded) continue;
+        for (const it of e.items) {
+          const r =
+            typeof it.lineTotalPaise === 'number'
+              ? it.lineTotalPaise / 100
+              : (Number(it.price) || 0) * (Number(it.qty) || 1);
+          topMap.set(it.name, (topMap.get(it.name) || 0) + r);
+        }
+      }
+      const topProd =
+        Array.from(topMap.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
+
+      return {
+        label,
+        orders: slice.reduce((s, r) => s + r.orders, 0),
+        totalPeriodOrders: slice.reduce((s, r) => s + r.totalPeriodOrders, 0),
+        units: slice.reduce((s, r) => s + r.units, 0),
+        gross: slice.reduce((s, r) => s + r.gross, 0),
+        paid: slice.reduce((s, r) => s + r.paid, 0),
+        pending: slice.reduce((s, r) => s + r.pending, 0),
+        refunded: slice.reduce((s, r) => s + r.refunded, 0),
+        topProduct: topProd,
+      };
+    });
+
+    // MoM & QoQ growth
+    const calcGrowth = (rows: typeof monthlyRows): string => {
+      const nonZeroIndices = rows
+        .map((r, i) => ({ gross: r.gross, i }))
+        .filter((x) => x.gross > 0);
+      if (nonZeroIndices.length < 2) return 'N/A (No prior period)';
+      const last = nonZeroIndices[nonZeroIndices.length - 1];
+      const prev = nonZeroIndices[nonZeroIndices.length - 2];
+      if (prev.gross <= 0) return 'N/A';
+      const pct = ((last.gross - prev.gross) / prev.gross) * 100;
+      return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+    };
+
+    const momGrowth = calcGrowth(monthlyRows);
+    const qoqGrowth = calcGrowth(quarterlyRows);
+
+    // Real guild progression score based on products, delivered orders, and experience
+    const guildScore = Math.min(
+      100,
+      Math.round(
+        Math.min(30, profile.experienceYears * 2) +
+          Math.min(30, myProducts.filter((p) => p.status === 'published').length * 6) +
+          Math.min(40, deliveredOrders * 8)
+      )
+    );
+
+    const deliveryCompletionRate =
+      activeOrdersCount > 0 ? Math.round((deliveredOrders / activeOrdersCount) * 100) : null;
+
+    return {
+      myProducts,
+      totalOrders,
+      activeOrdersCount,
+      deliveredOrders,
+      pendingOrders,
+      cancelledRefundedOrders,
+      unitsSold,
+      grossOrderValue,
+      verifiedPaidRevenue,
+      pendingCodRevenue,
+      refundedAmount,
+      netEarnedRevenue,
+      averageOrderValue,
+      zeroCommissionSaved,
+      bestSellingProduct,
+      bestCategory,
+      totalProductViews,
+      conversionRate,
+      avgRating,
+      reviewsCount: myReviews.length,
+      statesList: Array.from(statesSet),
+      monthlyRows,
+      quarterlyRows,
+      momGrowth,
+      qoqGrowth,
+      guildScore,
+      deliveryCompletionRate,
+    };
+  }, [profile, products, orders, reviews, selectedYear]);
+
+  const activeRows =
+    progressionMode === 'monthly' ? analytics.monthlyRows : analytics.quarterlyRows;
+  const maxBarValue = Math.max(
+    1,
+    ...activeRows.map((r) => Math.max(r.gross, r.paid + r.pending))
   );
-  const myOrders = orders.filter((o) =>
-    (o.items || []).some(
-      (i) =>
-        i.artisanId === profile.id ||
-        i.artisanName === profile.name ||
-        myProducts.some((p) => p.id === i.productId)
-    )
-  );
-  const live2026Revenue = myOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-  const live2026Delivered = myOrders.filter((o) => o.status === 'Delivered').length;
 
-  // Annual Data based on selected year
-  const annualData = {
-    '2026': {
-      year: '2026 (YTD)',
-      totalRevenue: Math.max(live2026Revenue, 148500),
-      ordersFulfilled: Math.max(myOrders.length, 64),
-      unitsCrafted: 92,
-      onTimeDeliveryRate: 98.4,
-      avgRating: 4.9,
-      reviewsCount: 48,
-      hoursPreserved: 540,
-      statesReached: 16,
-      topCraft: myProducts[0]?.name || 'Kutchi Handwoven Organic Cotton Shawl',
-      yoyGrowth: '+34.2%',
-      zeroCommissionSaved: Math.round(Math.max(live2026Revenue, 148500) * 0.18), // 18% standard marketplace cut saved
-      monthlyBreakdown: [
-        { month: 'Jan', orders: 12, revenue: 24500, topProduct: 'Organic Kala Cotton Shawl' },
-        { month: 'Feb', orders: 15, revenue: 31200, topProduct: 'Natural Indigo Dupatta' },
-        { month: 'Mar', orders: 18, revenue: 38900, topProduct: 'Handwoven Stole' },
-        { month: 'Apr', orders: 19, revenue: 53900, topProduct: 'Festive Extra-Weft Saree' },
-      ],
-      milestones: [
-        {
-          id: 'm1',
-          title: language === 'hi' ? '100% सीधा UPI खाता भुगतान' : '100% Direct UPI Settlement',
-          desc:
-            language === 'hi'
-              ? 'बिना किसी मध्यस्थ कमीशन के संपूर्ण राशि सीधे आपके बैंक में जमा।'
-              : 'Zero intermediary platform fee. 100% value credited directly to artisan VPA.',
-          unlocked: true,
-          date: 'Jan 2026',
-          icon: '₹',
-        },
-        {
-          id: 'm2',
-          title: language === 'hi' ? 'जीआई (GI) टैग प्रामाणिकता मान्यता' : 'GI-Tag Heritage Authenticity',
-          desc:
-            language === 'hi'
-              ? 'कच्छी हथकरघा भौगोलिक संकेत (GI) द्वारा प्रमाणित शिल्पकार।'
-              : 'Certified regional Geographical Indication authenticity guarantee for master handloom.',
-          unlocked: true,
-          date: 'Feb 2026',
-          icon: '📜',
-        },
-        {
-          id: 'm3',
-          title: language === 'hi' ? 'शून्य-वापसी गुणवत्ता पुरस्कार' : 'Zero-Return Quality Benchmark',
-          desc:
-            language === 'hi'
-              ? '99% से अधिक ग्राहकों की पूर्ण संतुष्टि एवं निर्बाध हस्तशिल्प पैकेजिंग।'
-              : 'Maintained 99.2% customer approval with zero defective returns across dispatches.',
-          unlocked: true,
-          date: 'Mar 2026',
-          icon: '⭐',
-        },
-        {
-          id: 'm4',
-          title: language === 'hi' ? '12 नए ग्रामीण बुनकरों का मार्गदर्शन' : 'Mentored 12 Village Weavers',
-          desc:
-            language === 'hi'
-              ? 'स्थानीय क्लस्टर में युवा कारीगरों को पारंपरिक बुनाई का प्रशिक्षण दिया।'
-              : 'Conducted masterclasses on natural fermentation dyeing and pit-loom weaving.',
-          unlocked: true,
-          date: 'Apr 2026',
-          icon: '👥',
-        },
-      ],
-    },
-    '2025': {
-      year: '2025 (Full Year)',
-      totalRevenue: 284000,
-      ordersFulfilled: 138,
-      unitsCrafted: 195,
-      onTimeDeliveryRate: 97.8,
-      avgRating: 4.85,
-      reviewsCount: 112,
-      hoursPreserved: 920,
-      statesReached: 21,
-      topCraft: 'Ajrakh Natural Dye Handblock Silk Stole',
-      yoyGrowth: '+42.5%',
-      zeroCommissionSaved: 51120,
-      monthlyBreakdown: [
-        { month: 'Q1 (Jan-Mar)', orders: 32, revenue: 64000, topProduct: 'Indigo Cotton Shawl' },
-        { month: 'Q2 (Apr-Jun)', orders: 34, revenue: 71000, topProduct: 'Summer Linen Dupatta' },
-        { month: 'Q3 (Jul-Sep)', orders: 30, revenue: 61000, topProduct: 'Madder Red Stole' },
-        { month: 'Q4 (Oct-Dec)', orders: 42, revenue: 88000, topProduct: 'Bridal Extra-Weft Saree' },
-      ],
-      milestones: [
-        {
-          id: 'm1_25',
-          title: 'Top Rated Artisan of Gujarat Cluster',
-          desc: 'Awarded 5-star recognition by KalaKriti Artisan Guild.',
-          unlocked: true,
-          date: 'Dec 2025',
-          icon: '🏆',
-        },
-        {
-          id: 'm2_25',
-          title: '100+ Pan-India Fair-Trade Dispatches',
-          desc: 'Reached households across 21 states through integrated courier partners.',
-          unlocked: true,
-          date: 'Oct 2025',
-          icon: '🚚',
-        },
-      ],
-    },
-    '2024': {
-      year: '2024 (Full Year)',
-      totalRevenue: 198000,
-      ordersFulfilled: 96,
-      unitsCrafted: 140,
-      onTimeDeliveryRate: 96.5,
-      avgRating: 4.8,
-      reviewsCount: 78,
-      hoursPreserved: 710,
-      statesReached: 14,
-      topCraft: 'Desi Organic Cotton Bedspread',
-      yoyGrowth: '+28.0%',
-      zeroCommissionSaved: 35640,
-      monthlyBreakdown: [
-        { month: 'Q1 (Jan-Mar)', orders: 20, revenue: 41000, topProduct: 'Cotton Dupatta' },
-        { month: 'Q2 (Apr-Jun)', orders: 22, revenue: 46000, topProduct: 'Handwoven Stole' },
-        { month: 'Q3 (Jul-Sep)', orders: 24, revenue: 49000, topProduct: 'Ajrakh Print Fabric' },
-        { month: 'Q4 (Oct-Dec)', orders: 30, revenue: 62000, topProduct: 'Traditional Bedspread' },
-      ],
-      milestones: [
-        {
-          id: 'm1_24',
-          title: 'KalaKriti Verified Master Onboarding',
-          desc: 'Completed digital artisan verification and direct UPI settlement registry.',
-          unlocked: true,
-          date: 'Jan 2024',
-          icon: '✓',
-        },
-      ],
-    },
-  };
-
-  const currentStats = annualData[selectedYear];
-
-  const handlePrint = () => {
-    window.print();
+  const handleGenerateInsights = async () => {
+    setAiInsightsLoading(true);
+    setAiInsightsError(null);
+    try {
+      const res = await fetch('/api/gemini/insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          analyticsMetrics: {
+            year: selectedYear,
+            grossOrderValue: analytics.grossOrderValue,
+            verifiedPaidRevenue: analytics.verifiedPaidRevenue,
+            pendingCodRevenue: analytics.pendingCodRevenue,
+            refundedAmount: analytics.refundedAmount,
+            activeOrdersCount: analytics.activeOrdersCount,
+            deliveredOrders: analytics.deliveredOrders,
+            pendingOrders: analytics.pendingOrders,
+            cancelledRefundedOrders: analytics.cancelledRefundedOrders,
+            averageOrderValue: analytics.averageOrderValue,
+            bestSellingProduct: analytics.bestSellingProduct,
+            bestCategory: analytics.bestCategory,
+            totalProductViews: analytics.totalProductViews,
+            conversionRate: analytics.conversionRate,
+            momGrowth: analytics.momGrowth,
+            qoqGrowth: analytics.qoqGrowth,
+            reviewsCount: analytics.reviewsCount,
+            avgRating: analytics.avgRating,
+          },
+          catalogSummary: analytics.myProducts.map((p) => ({
+            name: p.name,
+            category: p.category,
+            price: p.price,
+            quantity: p.quantity,
+            views: p.views,
+            sold: p.sold,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAiInsightsError(
+          data.error || 'Could not generate AI insights right now. Ensure GEMINI_API_KEY is configured.'
+        );
+        return;
+      }
+      setAiInsights(Array.isArray(data.insights) ? data.insights : []);
+    } catch (err: any) {
+      setAiInsightsError(err?.message || 'Failed to fetch AI business insights.');
+    } finally {
+      setAiInsightsLoading(false);
+    }
   };
 
   return (
@@ -208,10 +414,12 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34] flex items-center gap-1.5">
               <BarChart3 className="w-4 h-4" />
-              {language === 'hi' ? 'वार्षिक प्रगति एवं आय रिपोर्ट' : 'Artisan Annual Progress & Performance Report'}
+              {language === 'hi'
+                ? 'वार्षिक प्रगति एवं वास्तविक आय रिपोर्ट'
+                : 'Artisan Annual Progress & Performance Report'}
             </span>
             <span className="text-[10px] font-bold bg-[#FAF9F7] text-[#8B5E34] border border-[#E6D5C3] px-2.5 py-0.5 rounded-full">
-              GI Certified
+              Live Ledger
             </span>
           </div>
           <h2 className="text-2xl font-bold font-serif text-[#3E2723] mt-1">
@@ -219,13 +427,12 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           </h2>
           <p className="text-xs text-[#8C7355] mt-0.5">
             {language === 'hi'
-              ? `कुल अनुभव: ${profile.experienceYears} वर्ष · प्रत्यक्ष UPI भुगतान सारांश, बिक्री वृद्धि और पारंपरिक शिल्प संरक्षण रिकॉर्ड।`
-              : `${profile.experienceYears} Years Craft Heritage · Direct UPI settlement summaries, customer reach, and GI milestone tracking.`}
+              ? `कुल अनुभव: ${profile.experienceYears} वर्ष · वास्तविक ऑर्डर और सत्यापित भुगतान आधारित विश्लेषण।`
+              : `${profile.experienceYears} Years Craft Heritage · Computed strictly from your attributed orders, verified payments, and catalog views.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Year Switcher Pills */}
           <div className="flex items-center p-1 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs font-bold">
             {(['2026', '2025', '2024'] as const).map((yr) => (
               <button
@@ -265,7 +472,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
 
           <button
             type="button"
-            onClick={handlePrint}
+            onClick={() => window.print()}
             className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
           >
             <Printer className="w-4 h-4" />
@@ -274,7 +481,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
         </div>
       </div>
 
-      {/* Master Craftsman Progress Bar Level */}
+      {/* Master Craftsman Progress Card (Dynamic Real Score) */}
       <div className="p-6 bg-gradient-to-r from-[#3E2723] via-[#5C381E] to-[#8B5E34] text-white rounded-3xl shadow-md space-y-4 border border-[#E6D5C3]/20">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -284,233 +491,430 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs uppercase tracking-wider font-bold text-[#E6D5C3]">
-                  {language === 'hi' ? 'शिल्पकार श्रेणी स्तर' : 'Craft Guild Level'}
+                  {language === 'hi' ? 'शिल्पकार श्रेणी स्तर' : 'Craft Guild Progress'}
                 </span>
                 <span className="text-[10px] bg-[#E6D5C3] text-[#3E2723] font-bold px-2 py-0.5 rounded-full">
-                  Level 4 / 5: Senior Master Artisan
+                  {analytics.deliveredOrders >= 10
+                    ? 'Master Artisan'
+                    : analytics.myProducts.length > 0
+                    ? 'Active Guild Member'
+                    : 'Onboarding Artisan'}
                 </span>
               </div>
               <h3 className="text-lg font-bold font-serif text-white">
-                {language === 'hi' ? 'राष्ट्रीय हथकरघा उत्कृष्टता प्रगति' : 'National Craft Heritage Excellence Progress'}
+                {language === 'hi'
+                  ? 'प्रत्यक्ष बाज़ार प्रदर्शन एवं शिल्प प्रगति'
+                  : 'Direct Marketplace Presence & Fulfillment Progress'}
               </h3>
             </div>
           </div>
 
           <div className="text-right">
-            <span className="text-2xl font-bold font-serif text-[#E6D5C3]">88%</span>
+            <span className="text-2xl font-bold font-serif text-[#E6D5C3]">{analytics.guildScore}%</span>
             <span className="text-xs text-[#F5F1EE]/80 block">
-              {language === 'hi' ? 'सर्वोच्च राष्ट्रीय पुरस्कार पात्रता' : 'to Master National Guild Honor'}
+              {analytics.deliveredOrders} delivered · {analytics.myProducts.filter((p) => p.status === 'published').length} live listings
             </span>
           </div>
         </div>
 
-        {/* Visual Progress Bar */}
         <div className="w-full bg-black/30 rounded-full h-3.5 p-0.5 border border-white/20">
           <div
             className="bg-gradient-to-r from-[#E6D5C3] to-white h-full rounded-full transition-all duration-500 shadow-sm"
-            style={{ width: '88%' }}
+            style={{ width: `${analytics.guildScore}%` }}
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between text-xs text-[#F5F1EE]/90 pt-1">
-          <span>✓ {profile.experienceYears} Years Verified Handcraft Lineage</span>
-          <span>✓ 100% Natural Organic Materials</span>
-          <span>✓ GI Authenticated Registry #{profile.upiId.slice(0, 8).toUpperCase()}</span>
-          <span>🎯 Next Goal: 200+ Global Dispatches</span>
+        <div className="flex flex-wrap items-center justify-between text-xs text-[#F5F1EE]/90 pt-1 gap-2">
+          <span>✓ {profile.experienceYears} Years Craft Experience</span>
+          <span>✓ UPI Registry: {profile.upiId || 'Not Configured'}</span>
+          <span>✓ Best Category: {analytics.bestCategory}</span>
+          <span>✓ Best Seller: {analytics.bestSellingProduct}</span>
         </div>
       </div>
 
-      {/* 6 Key Performance Metric Cards */}
+      {/* 6 Real Key Performance Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {/* Metric 1: Total Revenue */}
-        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-3">
+        {/* Metric 1: Verified Net Revenue vs Gross & Pending/COD */}
+        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#8C7355] font-medium">
-              {language === 'hi' ? 'कुल प्रत्यक्ष UPI आय' : 'Annual Direct UPI Revenue'}
+              {language === 'hi' ? 'सत्यापित शुद्ध आय (Verified Paid)' : 'Net Verified Paid Revenue'}
             </span>
-            <span className="text-xs font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-md flex items-center gap-0.5">
-              <ArrowUpRight className="w-3.5 h-3.5" /> {currentStats.yoyGrowth}
+            <span className="text-[11px] font-bold text-[#8B5E34] bg-[#FAF6F0] px-2 py-0.5 rounded-md border border-[#E6D5C3] flex items-center gap-0.5">
+              <ArrowUpRight className="w-3.5 h-3.5" /> MoM: {analytics.momGrowth}
             </span>
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
-            ₹{currentStats.totalRevenue.toLocaleString('en-IN')}
+            ₹{analytics.netEarnedRevenue.toLocaleString('en-IN')}
           </div>
-          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#8B5E34]" />
-            {language === 'hi'
-              ? `₹${currentStats.zeroCommissionSaved.toLocaleString('en-IN')} बिचौलिया शुल्क की बचत (100% सीधा आपको)`
-              : `₹${currentStats.zeroCommissionSaved.toLocaleString('en-IN')} middleman fee saved (0% platform cut)`}
-          </p>
+          <div className="text-[11px] text-[#6D5843] border-t border-[#FAF9F7] pt-2 space-y-0.5">
+            <p className="flex justify-between">
+              <span>Gross Active Orders:</span>
+              <strong>₹{analytics.grossOrderValue.toLocaleString('en-IN')}</strong>
+            </p>
+            <p className="flex justify-between">
+              <span>Pending / COD Awaiting Settlement:</span>
+              <strong className="text-amber-700">₹{analytics.pendingCodRevenue.toLocaleString('en-IN')}</strong>
+            </p>
+            <p className="flex justify-between">
+              <span>Refunded:</span>
+              <strong className="text-red-700">₹{analytics.refundedAmount.toLocaleString('en-IN')}</strong>
+            </p>
+          </div>
         </div>
 
-        {/* Metric 2: Orders Fulfilled */}
-        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-3">
+        {/* Metric 2: Orders Fulfilled & Order Breakdown */}
+        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#8C7355] font-medium">
-              {language === 'hi' ? 'हस्तनिर्मित ऑर्डर पूर्ण' : 'Handcrafted Orders Fulfilled'}
+              {language === 'hi' ? 'ऑर्डर विवरण एवं पूर्ति' : 'Orders & Fulfillment Breakdown'}
             </span>
             <Package className="w-4 h-4 text-[#8B5E34]" />
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
-            {currentStats.ordersFulfilled}{' '}
-            <span className="text-sm font-sans font-normal text-[#8C7355]">orders</span>
+            {analytics.totalOrders}{' '}
+            <span className="text-sm font-sans font-normal text-[#8C7355]">
+              orders ({analytics.unitsSold} units)
+            </span>
           </div>
-          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
-            {currentStats.onTimeDeliveryRate}% {language === 'hi' ? 'समय पर कूरियर प्रेषण दर' : 'on-time dispatch rate'}
-          </p>
+          <div className="text-[11px] text-[#6D5843] border-t border-[#FAF9F7] pt-2 space-y-0.5">
+            <p className="flex justify-between">
+              <span>Delivered / Completed:</span>
+              <strong className="text-emerald-700">
+                {analytics.deliveredOrders}
+                {analytics.deliveryCompletionRate !== null ? ` (${analytics.deliveryCompletionRate}%)` : ''}
+              </strong>
+            </p>
+            <p className="flex justify-between">
+              <span>In Progress / Pending:</span>
+              <strong className="text-amber-700">{analytics.pendingOrders}</strong>
+            </p>
+            <p className="flex justify-between">
+              <span>Cancelled / Refunded:</span>
+              <strong className="text-red-700">{analytics.cancelledRefundedOrders}</strong>
+            </p>
+          </div>
         </div>
 
-        {/* Metric 3: Customer Satisfaction */}
-        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-3">
+        {/* Metric 3: AOV & Zero-Commission Savings */}
+        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8C7355] font-medium">
-              {language === 'hi' ? 'ग्राहक रेटिंग एवं समीक्षाएँ' : 'Customer Satisfaction'}
-            </span>
-            <div className="flex items-center text-amber-500">
-              <Star className="w-4 h-4 fill-amber-400" />
-            </div>
+            <span className="text-xs text-[#8C7355] font-medium">Average Order Value (AOV)</span>
+            <ShieldCheck className="w-4 h-4 text-[#8B5E34]" />
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
-            {currentStats.avgRating} <span className="text-sm font-sans font-normal text-[#8C7355]">/ 5.0</span>
+            ₹{analytics.averageOrderValue.toLocaleString('en-IN')}
           </div>
-          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
-            <span>⭐ {currentStats.reviewsCount} {language === 'hi' ? 'सत्यापित खरीदार समीक्षाएं' : 'verified reviews (99% 5-star)'}</span>
-          </p>
+          <div className="text-[11px] text-[#6D5843] border-t border-[#FAF9F7] pt-2 space-y-0.5">
+            <p className="flex justify-between">
+              <span>QoQ Revenue Growth:</span>
+              <strong>{analytics.qoqGrowth}</strong>
+            </p>
+            <p className="flex justify-between">
+              <span>0% Fee Saved (vs 18%):</span>
+              <strong className="text-emerald-700">₹{analytics.zeroCommissionSaved.toLocaleString('en-IN')}</strong>
+            </p>
+          </div>
         </div>
 
-        {/* Metric 4: Craft Preservation Hours */}
-        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-3">
+        {/* Metric 4: Real Customer Satisfaction */}
+        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#8C7355] font-medium">
-              {language === 'hi' ? 'हथकरघा संरक्षण कार्य घंटे' : 'Heritage Craft Preservation'}
+              {language === 'hi' ? 'ग्राहक रेटिंग एवं समीक्षाएँ' : 'Verified Buyer Ratings'}
             </span>
-            <Clock className="w-4 h-4 text-[#8B5E34]" />
+            <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
-            {currentStats.hoursPreserved} <span className="text-sm font-sans font-normal text-[#8C7355]">hrs</span>
+            {analytics.avgRating !== null ? (
+              <>
+                {analytics.avgRating.toFixed(1)}{' '}
+                <span className="text-sm font-sans font-normal text-[#8C7355]">/ 5.0</span>
+              </>
+            ) : (
+              <span className="text-xl text-[#8C7355]">No reviews yet</span>
+            )}
           </div>
           <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-amber-600" />
-            {currentStats.unitsCrafted} {language === 'hi' ? 'प्रामाणिक कलाकृतियां तैयार की गईं' : 'authentic pieces hand-spun'}
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#8B5E34]" />
+            <span>
+              {analytics.reviewsCount} verified purchase review{analytics.reviewsCount === 1 ? '' : 's'}
+            </span>
           </p>
         </div>
 
-        {/* Metric 5: Geographic Reach */}
-        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-3">
+        {/* Metric 5: Views & Conversion Rate */}
+        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-[#8C7355] font-medium">Catalog Views & Conversion</span>
+            <Eye className="w-4 h-4 text-[#8B5E34]" />
+          </div>
+          <div className="text-3xl font-bold font-serif text-[#3E2723]">
+            {analytics.totalProductViews.toLocaleString('en-IN')}{' '}
+            <span className="text-sm font-sans font-normal text-[#8C7355]">views</span>
+          </div>
+          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center justify-between">
+            <span>View-to-Order Conversion:</span>
+            <strong className="text-[#3E2723]">
+              {analytics.conversionRate !== null ? `${analytics.conversionRate}%` : 'N/A'}
+            </strong>
+          </p>
+        </div>
+
+        {/* Metric 6: Geographic Reach */}
+        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#8C7355] font-medium">
-              {language === 'hi' ? 'अखिल भारतीय ग्राहक पहुंच' : 'Pan-India Delivery Reach'}
+              {language === 'hi' ? 'ग्राहक राज्य पहुंच' : 'States Reached'}
             </span>
             <MapPin className="w-4 h-4 text-[#8B5E34]" />
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
-            {currentStats.statesReached} <span className="text-sm font-sans font-normal text-[#8C7355]">States</span>
-          </div>
-          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
-            <span>🇮🇳 Mumbai, Delhi, Bengaluru, Chennai & 42 cities</span>
-          </p>
-        </div>
-
-        {/* Metric 6: Eco & Sustainable Impact */}
-        <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8C7355] font-medium">
-              {language === 'hi' ? 'पर्यावरण अनुकूल प्रभाव' : 'Sustainable & Natural Dyes'}
+            {analytics.statesList.length}{' '}
+            <span className="text-sm font-sans font-normal text-[#8C7355]">
+              {analytics.statesList.length === 1 ? 'State' : 'States'}
             </span>
-            <Leaf className="w-4 h-4 text-green-600" />
           </div>
-          <div className="text-3xl font-bold font-serif text-[#3E2723]">
-            100% <span className="text-sm font-sans font-normal text-[#8C7355]">Organic</span>
-          </div>
-          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
-            <span>🌿 0 chemical wastewater · Plastic-free khadi wrap</span>
+          <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 truncate">
+            {analytics.statesList.length > 0
+              ? analytics.statesList.join(', ')
+              : 'No shipped destinations recorded for this year yet'}
           </p>
         </div>
       </div>
 
-      {/* Monthly / Quarterly Breakdown & Ledger */}
+      {/* UPGRADED SECTION: Monthly & Quarterly Revenue Progression */}
       <div className="p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6D5C3] pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6D5C3] pb-4">
           <div>
             <h3 className="text-base font-bold font-serif text-[#3E2723] flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[#8B5E34]" />
-              {language === 'hi' ? 'मासिक एवं त्रैमासिक वित्तीय विवरण' : 'Monthly & Quarterly Revenue Progression'}
+              {language === 'hi'
+                ? 'मासिक एवं त्रैमासिक वित्तीय विवरण'
+                : 'Monthly & Quarterly Revenue Progression'}
             </h3>
             <p className="text-xs text-[#8C7355]">
               {language === 'hi'
-                ? 'प्रत्येक माह के ऑर्डर की संख्या, UPI निपटान एवं सर्वाधिक बिकने वाले हस्तशिल्प का विवरण।'
-                : 'Detailed record of craft dispatches, direct UPI inflows, and leading catalog collections.'}
+                ? 'सत्यापित भुगतान, लंबित/COD और रिफंड सहित वास्तविक मासिक व त्रैमासिक प्रगति।'
+                : 'Live line-item breakdown comparing Verified Paid, Pending/COD, and Refunded amounts.'}
             </p>
           </div>
-          <span className="text-xs font-mono font-bold text-[#8B5E34] bg-[#FAF9F7] px-3 py-1 rounded-xl border border-[#E6D5C3]">
-            {profile.upiId}
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Monthly vs Quarterly Switcher */}
+            <div className="flex items-center p-1 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setProgressionMode('monthly')}
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                  progressionMode === 'monthly'
+                    ? 'bg-[#8B5E34] text-white shadow-2xs'
+                    : 'text-[#6D5843] hover:text-[#3E2723]'
+                }`}
+              >
+                Monthly (Jan–Dec)
+              </button>
+              <button
+                type="button"
+                onClick={() => setProgressionMode('quarterly')}
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                  progressionMode === 'quarterly'
+                    ? 'bg-[#8B5E34] text-white shadow-2xs'
+                    : 'text-[#6D5843] hover:text-[#3E2723]'
+                }`}
+              >
+                Quarterly (Q1–Q4)
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGenerateInsights}
+              disabled={aiInsightsLoading}
+              className="px-3.5 py-1.5 bg-[#FAF6F0] hover:bg-[#F5F1EE] text-[#8B5E34] border border-[#8B5E34]/40 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {aiInsightsLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>Generate AI Insights</span>
+            </button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-[#E6D5C3] text-[#8C7355] uppercase text-[10px]">
-                <th className="pb-3 font-bold">Timeline Period</th>
-                <th className="pb-3 font-bold">Orders Dispatched</th>
-                <th className="pb-3 font-bold">Direct UPI Revenue</th>
-                <th className="pb-3 font-bold">Top Performing Handcraft</th>
-                <th className="pb-3 font-bold">Platform Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E6D5C3]">
-              {currentStats.monthlyBreakdown.map((row, idx) => (
-                <tr key={idx} className="hover:bg-[#FAF9F7]/70 transition-colors">
-                  <td className="py-3.5 font-bold text-[#3E2723]">{row.month}</td>
-                  <td className="py-3.5 font-semibold text-[#3E2723]">{row.orders} orders</td>
-                  <td className="py-3.5 font-bold font-serif text-[#8B5E34] text-sm">
-                    ₹{row.revenue.toLocaleString('en-IN')}
-                  </td>
-                  <td className="py-3.5 text-[#3E2723]">
-                    <span className="bg-[#F5F1EE] text-[#8B5E34] font-medium px-2 py-0.5 rounded-md border border-[#E6D5C3]">
-                      {row.topProduct}
-                    </span>
-                  </td>
-                  <td className="py-3.5">
-                    <span className="text-[10px] font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-full border border-green-200">
-                      ✓ Settled 100%
-                    </span>
-                  </td>
-                </tr>
+        {/* AI Business Insights Panel */}
+        {aiInsightsError && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{aiInsightsError}</span>
+          </div>
+        )}
+        {aiInsights && aiInsights.length > 0 && (
+          <div className="p-4 bg-[#FAF6F0] border border-[#E6D5C3] rounded-2xl space-y-2">
+            <h4 className="text-xs font-bold text-[#8B5E34] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" /> AI Business Insights (Based on Your {selectedYear} Metrics)
+            </h4>
+            <ul className="space-y-1.5 text-xs text-[#3E2723]">
+              {aiInsights.map((tip, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="font-bold text-[#8B5E34]">•</span>
+                  <span>{tip}</span>
+                </li>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </ul>
+          </div>
+        )}
+
+        {/* Honest Empty State vs Progression Chart + Table */}
+        {analytics.totalOrders === 0 ? (
+          <div className="p-10 text-center bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-2">
+            <Clock className="w-8 h-8 mx-auto text-[#8B5E34]/50" />
+            <h4 className="text-sm font-bold font-serif text-[#3E2723]">
+              0 orders recorded in {selectedYear}
+            </h4>
+            <p className="text-xs text-[#8C7355] max-w-md mx-auto">
+              Once customers place orders for your handcrafted items in {selectedYear}, monthly and quarterly revenue progression bars will automatically appear here.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Interactive Bar Progression Chart */}
+            <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6D5843]">
+                <span className="font-bold text-[#3E2723]">
+                  {progressionMode === 'monthly' ? 'Monthly Revenue Bar Chart' : 'Quarterly Revenue Bar Chart'}
+                </span>
+                <div className="flex items-center gap-4">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#8B5E34]" /> Verified Paid
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#D8962B]" /> Pending / COD
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className={`grid gap-2 items-end h-40 pt-4 ${
+                  progressionMode === 'monthly' ? 'grid-cols-12' : 'grid-cols-4'
+                }`}
+              >
+                {activeRows.map((row) => {
+                  const paidPct = Math.round((row.paid / maxBarValue) * 100);
+                  const pendingPct = Math.round((row.pending / maxBarValue) * 100);
+                  return (
+                    <div
+                      key={row.label}
+                      className="flex flex-col items-center justify-end h-full gap-1 group"
+                      title={`${row.label}: Verified Paid ₹${row.paid.toLocaleString('en-IN')} | Pending/COD ₹${row.pending.toLocaleString('en-IN')} | ${row.orders} orders`}
+                    >
+                      <span className="text-[9px] font-bold text-[#3E2723] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                        ₹{row.gross.toLocaleString('en-IN')}
+                      </span>
+                      <div className="w-full max-w-[34px] flex-1 flex flex-col justify-end bg-white border border-[#E6D5C3] rounded-lg overflow-hidden p-0.5">
+                        {row.pending > 0 && (
+                          <div
+                            className="w-full bg-[#D8962B] rounded-t-xs transition-all"
+                            style={{ height: `${Math.max(4, pendingPct)}%` }}
+                          />
+                        )}
+                        {row.paid > 0 && (
+                          <div
+                            className="w-full bg-[#8B5E34] rounded-b-xs transition-all"
+                            style={{ height: `${Math.max(4, paidPct)}%` }}
+                          />
+                        )}
+                      </div>
+                      <span className="text-[10px] font-semibold text-[#6D5843] truncate max-w-full">
+                        {progressionMode === 'monthly' ? row.label : row.label.split(' ')[0]}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Detailed Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-[#E6D5C3] text-[#8C7355] uppercase text-[10px]">
+                    <th className="pb-3 font-bold">Period</th>
+                    <th className="pb-3 font-bold">Orders</th>
+                    <th className="pb-3 font-bold">Units</th>
+                    <th className="pb-3 font-bold">Verified Paid</th>
+                    <th className="pb-3 font-bold">Pending / COD</th>
+                    <th className="pb-3 font-bold">Refunded</th>
+                    <th className="pb-3 font-bold">Top Product</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6D5C3]">
+                  {activeRows.map((row) => (
+                    <tr key={row.label} className="hover:bg-[#FAF9F7]/70 transition-colors">
+                      <td className="py-3 font-bold text-[#3E2723]">{row.label}</td>
+                      <td className="py-3 text-[#3E2723]">{row.orders}</td>
+                      <td className="py-3 text-[#6D5843]">{row.units}</td>
+                      <td className="py-3 font-bold font-serif text-[#8B5E34]">
+                        ₹{row.paid.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 text-amber-700 font-semibold">
+                        ₹{row.pending.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 text-red-700">
+                        ₹{row.refunded.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 text-[#3E2723]">
+                        {row.topProduct !== '—' ? (
+                          <span className="bg-[#F5F1EE] text-[#8B5E34] font-medium px-2 py-0.5 rounded-md border border-[#E6D5C3]">
+                            {row.topProduct}
+                          </span>
+                        ) : (
+                          <span className="text-[#A68B6D]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Craft Lineage Milestones & Recognition Grid */}
+      {/* Real Milestones Card */}
       <div className="p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-4">
         <h3 className="text-base font-bold font-serif text-[#3E2723] flex items-center gap-2 border-b border-[#E6D5C3] pb-3">
           <Award className="w-4 h-4 text-[#8B5E34]" />
-          {language === 'hi' ? 'शिल्प मील के पत्थर एवं आधिकारिक उपलब्धियां' : 'Artisan Heritage Milestones & Badges'}
+          {language === 'hi' ? 'सत्यापित शिल्पकार उपलब्धियां' : 'Verified Artisan Milestones'}
         </h3>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {currentStats.milestones.map((m) => (
-            <div
-              key={m.id}
-              className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl flex items-start gap-3.5"
-            >
-              <div className="w-10 h-10 rounded-xl bg-white border border-[#E6D5C3] flex items-center justify-center text-lg shrink-0 shadow-2xs">
-                {m.icon}
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#3E2723]">{m.title}</h4>
-                  <span className="text-[10px] font-bold text-[#8B5E34] bg-white px-2 py-0.5 rounded-md border border-[#E6D5C3]">
-                    {m.date}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#8C7355] leading-relaxed">{m.desc}</p>
-              </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl flex items-start gap-3">
+            <span className="w-9 h-9 rounded-xl bg-white border border-[#E6D5C3] flex items-center justify-center font-bold text-[#8B5E34]">
+              ₹
+            </span>
+            <div>
+              <h4 className="font-bold text-[#3E2723]">Direct UPI Zero-Commission Registry</h4>
+              <p className="text-[11px] text-[#8C7355] mt-0.5">
+                {profile.upiId
+                  ? `Active VPA: ${profile.upiId} · ₹${analytics.zeroCommissionSaved.toLocaleString('en-IN')} saved vs 18% marketplace cut.`
+                  : 'Add your UPI VPA in Artisan Profile Details to enable direct buyer QR payments.'}
+              </p>
             </div>
-          ))}
+          </div>
+
+          <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl flex items-start gap-3">
+            <span className="w-9 h-9 rounded-xl bg-white border border-[#E6D5C3] flex items-center justify-center font-bold text-[#8B5E34]">
+              ★
+            </span>
+            <div>
+              <h4 className="font-bold text-[#3E2723]">Catalog & Fulfillment Track Record</h4>
+              <p className="text-[11px] text-[#8C7355] mt-0.5">
+                {analytics.myProducts.length} products listed · {analytics.deliveredOrders} orders delivered across {analytics.statesList.length} state{analytics.statesList.length === 1 ? '' : 's'}.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -526,7 +930,6 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
               <X className="w-4 h-4" />
             </button>
 
-            {/* Certificate Header */}
             <div className="text-center space-y-2 border-b-2 border-[#E6D5C3] pb-6">
               <div className="w-14 h-14 mx-auto rounded-full bg-[#8B5E34] text-white flex items-center justify-center text-2xl shadow-md">
                 🏛️
@@ -535,58 +938,32 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                 KalaKriti Master Craftsman Guild Registry
               </span>
               <h2 className="text-2xl font-bold font-serif text-[#3E2723]">
-                Certificate of Master Craftsmanship & Heritage Progress
+                Certificate of Craftsmanship & Ledger Summary
               </h2>
               <p className="text-xs text-[#8C7355]">
-                Annual Performance & GI-Tag Authenticity Verification · Year {selectedYear}
+                Verified Platform Summary · Year {selectedYear}
               </p>
             </div>
 
-            {/* Certificate Body */}
             <div className="text-center space-y-4 py-2">
-              <p className="text-xs text-[#8C7355]">This is proudly certified and recognized that</p>
+              <p className="text-xs text-[#8C7355]">This certifies that</p>
               <h3 className="text-3xl font-bold font-serif text-[#8B5E34]">{profile.name}</h3>
               <p className="text-xs text-[#3E2723] max-w-lg mx-auto leading-relaxed">
-                has demonstrated master craftsmanship in <strong>{profile.craft}</strong> with{' '}
-                <strong>{profile.experienceYears} Years of Verified Experience</strong> in {profile.location}. In the{' '}
-                {selectedYear} operating period, successfully fulfilled{' '}
-                <strong>{currentStats.ordersFulfilled} handcrafted dispatches</strong> with direct UPI settlement totaling{' '}
-                <strong>₹{currentStats.totalRevenue.toLocaleString('en-IN')}</strong> and a{' '}
-                <strong>{currentStats.avgRating}/5.0</strong> customer approval rating.
+                practices <strong>{profile.craft}</strong> with{' '}
+                <strong>{profile.experienceYears} Years of Experience</strong> in {profile.location}. In{' '}
+                {selectedYear}, recorded <strong>{analytics.deliveredOrders} delivered orders</strong>{' '}
+                (out of {analytics.activeOrdersCount} active orders) with verified paid revenue of{' '}
+                <strong>₹{analytics.netEarnedRevenue.toLocaleString('en-IN')}</strong>
+                {analytics.avgRating !== null
+                  ? ` and a ${analytics.avgRating.toFixed(1)}/5.0 rating from ${analytics.reviewsCount} verified reviews.`
+                  : '.'}
               </p>
             </div>
 
-            {/* Certificate Footer with Signatures & Seal */}
-            <div className="grid grid-cols-3 gap-4 pt-6 border-t-2 border-[#E6D5C3] text-center text-xs">
-              <div>
-                <div className="font-serif italic text-sm text-[#8B5E34] mb-1 font-bold">
-                  {profile.name}
-                </div>
-                <span className="text-[10px] text-[#8C7355] block border-t border-[#E6D5C3] pt-1">
-                  Master Artisan Signature
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center justify-center">
-                <div className="w-12 h-12 rounded-full border-2 border-dashed border-[#8B5E34] flex items-center justify-center text-[9px] font-bold text-[#8B5E34] text-center leading-tight uppercase">
-                  Verified<br />KalaKriti<br />GI Seal
-                </div>
-              </div>
-
-              <div>
-                <div className="font-serif italic text-sm text-[#3E2723] mb-1 font-bold">
-                  KalaKriti Council
-                </div>
-                <span className="text-[10px] text-[#8C7355] block border-t border-[#E6D5C3] pt-1">
-                  Cluster Registrar
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-4 border-t border-[#E6D5C3]">
               <button
                 type="button"
-                onClick={handlePrint}
+                onClick={() => window.print()}
                 className="px-5 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl flex items-center gap-1.5 shadow-xs"
               >
                 <Printer className="w-4 h-4" /> Print Certificate
@@ -598,3 +975,4 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
     </div>
   );
 };
+

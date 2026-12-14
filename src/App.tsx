@@ -12,6 +12,8 @@ import {
   CustomizationRequest,
   AuthSession,
   CustomerType,
+  ProductReview,
+  UserActivityEvent,
 } from './types';
 import {
   INITIAL_PRODUCTS,
@@ -20,6 +22,8 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_CUSTOMIZATIONS,
 } from './data/initialData';
+import { normalizeLegacyProducts, normalizeLegacyOrders } from './lib/ids';
+import { loadUserActivity, recordUserActivity } from './lib/activity';
 import { Navbar } from './components/Navbar';
 import { CustomerShop } from './components/CustomerShop';
 import { CustomerOrdersView } from './components/CustomerOrdersView';
@@ -124,7 +128,7 @@ export default function App() {
       const parsed: Product[] = saved ? JSON.parse(saved) : [];
       const deletedRaw = localStorage.getItem('kalakriti_deleted_product_ids');
       const deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
-      return parsed.filter((p) => !deletedIds.includes(p.id));
+      return normalizeLegacyProducts(parsed.filter((p) => !deletedIds.includes(p.id))).items;
     } catch {
       return [];
     }
@@ -136,12 +140,16 @@ export default function App() {
   });
 
   const [orders, setOrders] = useState<Order[]>(() => {
-    const isReset = localStorage.getItem('kalakriti_artisan_clean_reset_v5');
-    if (!isReset) {
+    try {
+      const isReset = localStorage.getItem('kalakriti_artisan_clean_reset_v5');
+      if (!isReset) {
+        return [];
+      }
+      const saved = localStorage.getItem('kalakriti_orders');
+      return saved ? normalizeLegacyOrders(JSON.parse(saved), []).items : [];
+    } catch {
       return [];
     }
-    const saved = localStorage.getItem('kalakriti_orders');
-    return saved ? JSON.parse(saved) : [];
   });
 
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
@@ -156,6 +164,47 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>(() => {
     const saved = localStorage.getItem('kalakriti_cart');
     return saved ? JSON.parse(saved) : [];
+  });
+
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
+    try {
+      const savedSess = localStorage.getItem('kalakriti_auth_session');
+      const uid = savedSess ? JSON.parse(savedSess)?.userId || 'guest' : 'guest';
+      const saved = localStorage.getItem(`kalakriti_wishlist_${uid}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [savedForLater, setSavedForLater] = useState<CartItem[]>(() => {
+    try {
+      const savedSess = localStorage.getItem('kalakriti_auth_session');
+      const uid = savedSess ? JSON.parse(savedSess)?.userId || 'guest' : 'guest';
+      const saved = localStorage.getItem(`kalakriti_saved_for_later_${uid}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [reviews, setReviews] = useState<ProductReview[]>(() => {
+    try {
+      const saved = localStorage.getItem('kalakriti_reviews');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [activityEvents, setActivityEvents] = useState<UserActivityEvent[]>(() => {
+    try {
+      const savedSess = localStorage.getItem('kalakriti_auth_session');
+      const uid = savedSess ? JSON.parse(savedSess)?.userId || 'guest' : 'guest';
+      return loadUserActivity(uid);
+    } catch {
+      return [];
+    }
   });
 
   const [customizations, setCustomizations] = useState<CustomizationRequest[]>(() => {
@@ -193,10 +242,67 @@ export default function App() {
   const [isAskAiOpen, setIsAskAiOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Sync to localStorage
+  const applyCatalogSnapshot = useCallback(
+    (
+      snapshot?: Array<{
+        id: string;
+        quantity: number;
+        reservedQuantity: number;
+        madeToOrder?: boolean;
+        estimatedPrepHours?: number;
+      }>
+    ) => {
+      if (!Array.isArray(snapshot) || snapshot.length === 0) return;
+      const snapMap = new Map(snapshot.map((s) => [s.id, s]));
+      setProducts((prev) => {
+        let changed = false;
+        const next = prev.map((p) => {
+          const s = snapMap.get(p.id);
+          if (!s) return p;
+          if (
+            p.quantity !== s.quantity ||
+            (p.reservedQuantity || 0) !== (s.reservedQuantity || 0)
+          ) {
+            changed = true;
+            return {
+              ...p,
+              quantity: s.quantity,
+              reservedQuantity: s.reservedQuantity,
+            };
+          }
+          return p;
+        });
+        return changed ? next : prev;
+      });
+    },
+    []
+  );
+
+  // Sync to localStorage & Backend Server Authoritative Catalog + Artisan Automation Settings
   useEffect(() => {
     localStorage.setItem('kalakriti_products', JSON.stringify(products));
-  }, [products]);
+    fetch('/api/catalog/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        products,
+        artisanSettings: {
+          artisanId: artisanProfile.id,
+          autoAcceptOrders: artisanProfile.autoAcceptOrders !== false,
+          ordersPaused: Boolean(artisanProfile.ordersPaused),
+          artisanAvailable: artisanProfile.artisanAvailable !== false,
+          productionCapacity: artisanProfile.productionCapacity ?? 5,
+        },
+      }),
+    }).catch(() => undefined);
+  }, [
+    products,
+    artisanProfile.id,
+    artisanProfile.autoAcceptOrders,
+    artisanProfile.ordersPaused,
+    artisanProfile.artisanAvailable,
+    artisanProfile.productionCapacity,
+  ]);
 
   useEffect(() => {
     localStorage.setItem('kalakriti_artisan_profile', JSON.stringify(artisanProfile));
@@ -217,6 +323,34 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('kalakriti_customizations', JSON.stringify(customizations));
   }, [customizations]);
+
+  useEffect(() => {
+    localStorage.setItem('kalakriti_reviews', JSON.stringify(reviews));
+  }, [reviews]);
+
+  // Reload per-user wishlist, save-for-later & activity whenever authenticated user changes
+  useEffect(() => {
+    const uid = authSession?.userId || 'guest';
+    try {
+      const savedWish = localStorage.getItem(`kalakriti_wishlist_${uid}`);
+      setWishlistIds(savedWish ? JSON.parse(savedWish) : []);
+      const savedLater = localStorage.getItem(`kalakriti_saved_for_later_${uid}`);
+      setSavedForLater(savedLater ? JSON.parse(savedLater) : []);
+    } catch {
+      // ignore
+    }
+    setActivityEvents(loadUserActivity(uid));
+  }, [authSession?.userId]);
+
+  useEffect(() => {
+    const uid = authSession?.userId || 'guest';
+    localStorage.setItem(`kalakriti_wishlist_${uid}`, JSON.stringify(wishlistIds));
+  }, [wishlistIds, authSession?.userId]);
+
+  useEffect(() => {
+    const uid = authSession?.userId || 'guest';
+    localStorage.setItem(`kalakriti_saved_for_later_${uid}`, JSON.stringify(savedForLater));
+  }, [savedForLater, authSession?.userId]);
 
   // Load customizations from Supabase, respecting user role scoping and synchronization
   const refreshCustomizations = useCallback(async () => {
@@ -412,6 +546,206 @@ export default function App() {
   };
 
 
+  // Track User Activity for Personalized AI Recommendations
+  const trackActivity = useCallback(
+    (event: Omit<UserActivityEvent, 'id' | 'userId' | 'timestamp'>) => {
+      const uid = authSession?.userId || 'guest';
+      setActivityEvents((prev) => recordUserActivity(uid, event, prev));
+    },
+    [authSession?.userId]
+  );
+
+  // Open Product Detail + increment views + record view activity
+  const handleSelectProduct = useCallback(
+    (p: Product) => {
+      setSelectedProduct(p);
+      setProducts((prev) =>
+        prev.map((item) => (item.id === p.id ? { ...item, views: (item.views || 0) + 1 } : item))
+      );
+      trackActivity({
+        eventType: 'view',
+        productId: p.id,
+        category: p.category,
+        price: p.price,
+      });
+    },
+    [trackActivity]
+  );
+
+  // Wishlist Toggle (Prevents duplicates, persists per user)
+  const handleToggleWishlist = (product: Product) => {
+    const uid = authSession?.userId || 'guest';
+    const isCurrentlySaved = wishlistIds.includes(product.id);
+    if (isCurrentlySaved) {
+      setWishlistIds((prev) => prev.filter((id) => id !== product.id));
+      if (isSupabaseConfigured && uid !== 'guest') {
+        supabase.from('wishlists').delete().eq('user_id', uid).eq('product_id', product.id).then(() => undefined, () => undefined);
+      }
+      showToast(`Removed "${product.name.slice(0, 22)}..." from Wishlist.`);
+    } else {
+      setWishlistIds((prev) => (prev.includes(product.id) ? prev : [product.id, ...prev]));
+      trackActivity({
+        eventType: 'wishlist_add',
+        productId: product.id,
+        category: product.category,
+        price: product.price,
+      });
+      if (isSupabaseConfigured && uid !== 'guest') {
+        supabase
+          .from('wishlists')
+          .upsert({ user_id: uid, product_id: product.id, created_at: new Date().toISOString() })
+          .then(() => undefined, () => undefined);
+      }
+      showToast(`❤️ Saved "${product.name.slice(0, 22)}..." to Wishlist!`);
+    }
+  };
+
+  // Save for Later (Cart <-> Save for Later)
+  const handleSaveForLater = (productId: string) => {
+    const target = cart.find((c) => c.product.id === productId);
+    if (!target) return;
+    setCart((prev) => prev.filter((c) => c.product.id !== productId));
+    setSavedForLater((prev) => {
+      if (prev.some((s) => s.product.id === productId)) return prev;
+      return [target, ...prev];
+    });
+    showToast(`Saved "${target.product.name.slice(0, 22)}..." for later.`);
+  };
+
+  const handleMoveToCart = (productId: string) => {
+    const target = savedForLater.find((s) => s.product.id === productId);
+    if (!target) return;
+    setSavedForLater((prev) => prev.filter((s) => s.product.id !== productId));
+    setCart((prev) => {
+      const existing = prev.find((c) => c.product.id === productId);
+      if (existing) {
+        return prev.map((c) =>
+          c.product.id === productId ? { ...c, quantity: c.quantity + target.quantity } : c
+        );
+      }
+      return [...prev, target];
+    });
+    showToast(`Moved "${target.product.name.slice(0, 22)}..." back to bag.`);
+  };
+
+  const handleRemoveSaved = (productId: string) => {
+    setSavedForLater((prev) => prev.filter((s) => s.product.id !== productId));
+  };
+
+  // Verified Purchase Reviews Handlers
+  const handleAddReview = async (
+    reviewData: Omit<ProductReview, 'id' | 'createdAt' | 'verifiedPurchase'>
+  ) => {
+    const uid = authSession?.userId;
+    if (!uid) {
+      throw new Error('Please sign in to submit a review.');
+    }
+    const deliveredOrder = orders.find(
+      (o) =>
+        o.id === reviewData.orderId &&
+        o.status === 'Delivered' &&
+        (o.customerId === uid || o.buyerId === uid) &&
+        o.items.some((i) => i.productId === reviewData.productId)
+    );
+    if (!deliveredOrder) {
+      throw new Error('Only verified customers with a Delivered order can review this product.');
+    }
+    const duplicate = reviews.some(
+      (r) =>
+        r.orderId === reviewData.orderId &&
+        r.productId === reviewData.productId &&
+        r.customerId === uid
+    );
+    if (duplicate) {
+      throw new Error('Duplicate review prevented: you have already reviewed this purchase.');
+    }
+
+    const newReview: ProductReview = {
+      ...reviewData,
+      id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      verifiedPurchase: true,
+      createdAt: Date.now(),
+    };
+    setReviews((prev) => [newReview, ...prev]);
+
+    if (isSupabaseConfigured) {
+      supabase
+        .from('product_reviews')
+        .insert({
+          id: newReview.id,
+          product_id: newReview.productId,
+          order_id: newReview.orderId,
+          customer_id: newReview.customerId,
+          customer_name: newReview.customerName,
+          rating: newReview.rating,
+          comment: newReview.comment,
+          photo_url: newReview.photoUrl || null,
+          verified_purchase: true,
+          created_at: new Date(newReview.createdAt).toISOString(),
+        })
+        .then(() => undefined, () => undefined);
+    }
+
+    showToast('★ Thank you! Your Verified Purchase review has been published.');
+  };
+
+  const handleEditReview = (
+    reviewId: string,
+    rating: number,
+    comment: string,
+    photoUrl?: string | null
+  ) => {
+    const uid = authSession?.userId;
+    const target = reviews.find((r) => r.id === reviewId);
+    if (!target || !uid || target.customerId !== uid) {
+      showToast('⚠️ Unauthorized: you can only edit your own review.');
+      return;
+    }
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? { ...r, rating, comment, photoUrl: photoUrl !== undefined ? photoUrl : r.photoUrl, updatedAt: Date.now() }
+          : r
+      )
+    );
+    showToast('✓ Review updated.');
+  };
+
+  const handleDeleteReview = (reviewId: string) => {
+    const uid = authSession?.userId;
+    const target = reviews.find((r) => r.id === reviewId);
+    if (!target || !uid || target.customerId !== uid) {
+      showToast('⚠️ Unauthorized: you can only delete your own review.');
+      return;
+    }
+    setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    showToast('Review deleted.');
+  };
+
+  const handleArtisanReplyReview = (reviewId: string, replyText: string) => {
+    if (authSession?.role !== 'artisan') {
+      showToast('⚠️ Only the product artisan can reply to reviews.');
+      return;
+    }
+    const target = reviews.find((r) => r.id === reviewId);
+    const prod = target ? products.find((p) => p.id === target.productId) : null;
+    if (
+      !prod ||
+      (prod.artisanId !== artisanProfile.id && prod.artisanName !== artisanProfile.name)
+    ) {
+      showToast('⚠️ You can only respond to reviews on your own products.');
+      return;
+    }
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? { ...r, artisanReply: replyText, artisanReplyAt: Date.now() }
+          : r
+      )
+    );
+    showToast('✓ Artisan response posted.');
+  };
+
   // Cart Operations
   const handleAddToCart = (e: React.MouseEvent | null, product: Product) => {
     if (e) e.stopPropagation();
@@ -433,6 +767,12 @@ export default function App() {
         );
       }
       return [...prev, { product, quantity: 1 }];
+    });
+    trackActivity({
+      eventType: 'cart_add',
+      productId: product.id,
+      category: product.category,
+      price: product.price,
     });
     showToast(`🛍️ Added "${product.name.slice(0, 25)}..." to bag`);
   };
@@ -466,57 +806,149 @@ export default function App() {
     setActiveView('checkout');
   };
 
-  // Dual Notification Dispatch upon Order Placement
-  const handleOrderPlaced = (newOrder: Order) => {
-    setOrders((prev) => [newOrder, ...prev]);
+  // Dual Notification Dispatch upon Order Placement & Server Reservation Sync
+  const handleOrderPlaced = (newOrder: Order, catalogSnapshot?: any[]) => {
+    const normalized = normalizeLegacyOrders([newOrder], products).items[0];
+    setOrders((prev) => [normalized, ...prev.filter((o) => o.id !== normalized.id)]);
     setCart([]);
     setActiveView('my-orders');
+
+    if (Array.isArray(catalogSnapshot) && catalogSnapshot.length > 0) {
+      applyCatalogSnapshot(catalogSnapshot);
+    }
+
+    if (normalized.status !== 'Availability Issue' && normalized.status !== 'Cancelled') {
+      setProducts((prev) =>
+        prev.map((p) => {
+          const bought = normalized.items
+            .filter((i) => i.productId === p.id)
+            .reduce((s, i) => s + i.qty, 0);
+          if (bought <= 0) return p;
+          return {
+            ...p,
+            sold: (p.sold || 0) + bought,
+          };
+        })
+      );
+
+      // Record purchase activity per ordered item
+      normalized.items.forEach((item) => {
+        trackActivity({
+          eventType: 'purchase',
+          productId: item.productId,
+          category: item.category,
+          price: item.price,
+        });
+      });
+    }
+
+    const displayOrderRef = normalized.orderCode || normalized.trackingId;
+    const prepInfo = normalized.expectedPrepText ? ` Est. prep: ${normalized.expectedPrepText}.` : '';
+    const etaInfo = normalized.estimatedDelivery ? ` Est. delivery: ${normalized.estimatedDelivery}.` : '';
+    const courierInfo =
+      normalized.courierPartner && normalized.courierPartner !== 'Pending Availability Resolution'
+        ? ` Courier: ${normalized.courierPartner} (Tracking: ${normalized.trackingId}).`
+        : '';
+
+    let buyerTitle = 'Order Placed!';
+    let buyerMsg = `Your order ${displayOrderRef} for ₹${normalized.totalAmount.toLocaleString('en-IN')} (${normalized.paymentStatus}) has been created.${prepInfo}${etaInfo}`;
+    let sellerTitle = '🎉 New Customer Order Received!';
+    let sellerMsg = `Order ${displayOrderRef}: ${normalized.shippingDetails.fullName} from ${normalized.shippingDetails.city} ordered from your collection (${normalized.paymentStatus}).`;
+
+    if (normalized.status === 'Confirmed') {
+      buyerTitle = '✨ Order Confirmed & Stock Reserved!';
+      buyerMsg = `Your order ${displayOrderRef} was automatically confirmed after inventory verification.${prepInfo}${courierInfo}${etaInfo}`;
+      sellerTitle = '✨ AI Auto-Accepted Order Reserved!';
+      sellerMsg = `Order ${displayOrderRef} from ${normalized.shippingDetails.fullName} (${normalized.shippingDetails.city}) passed stock verification and was automatically confirmed.${prepInfo}${courierInfo}`;
+    } else if (normalized.status === 'Production Confirmed') {
+      buyerTitle = '🎨 Made-to-Order Production Confirmed!';
+      buyerMsg = `Artisan capacity verified for ${displayOrderRef}. Crafting has started.${prepInfo}${courierInfo}${etaInfo}`;
+      sellerTitle = '🎨 Made-to-Order Production Confirmed!';
+      sellerMsg = `Order ${displayOrderRef} was auto-confirmed within your production capacity.${prepInfo}${courierInfo}`;
+    } else if (normalized.status === 'Artisan Confirmation Required') {
+      buyerTitle = '⏳ Order Awaiting Artisan Confirmation';
+      buyerMsg = `Order ${displayOrderRef} is queued for artisan confirmation due to current workshop schedule or capacity.`;
+      sellerTitle = '⚠️ Confirmation Required for New Order';
+      sellerMsg = `Order ${displayOrderRef} requires your manual confirmation before preparation can begin.`;
+    } else if (normalized.status === 'Availability Issue') {
+      buyerTitle = '⚠️ Availability Issue on Order';
+      buyerMsg = `Order ${displayOrderRef} could not be auto-confirmed because one or more items lack available inventory.`;
+      sellerTitle = '⚠️ Low Stock Blocked Order';
+      sellerMsg = `Order ${displayOrderRef} encountered an availability issue due to insufficient inventory.`;
+    }
 
     // 1. Notification to the Buyer (Customer)
     const buyerNotification: AppNotification = {
       id: 'notif_buyer_' + Date.now(),
       recipientRole: 'customer',
-      recipientId: newOrder.customerId,
-      title: 'Order Confirmed & Placed!',
-      message: `Your order #${newOrder.trackingId} for ₹${newOrder.totalAmount.toLocaleString('en-IN')} has been sent to the artisan collective. Live courier tracking is now active!`,
+      recipientId: normalized.customerId,
+      title: buyerTitle,
+      message: buyerMsg,
       type: 'order_placed',
-      orderId: newOrder.id,
+      orderId: normalized.id,
       timestamp: Date.now(),
       read: false,
     };
 
     // 2. Notification to the Seller (Artisan)
-    const uniqueArtisans = Array.from(new Set(newOrder.items.map((i) => i.artisanName)));
-    const sellerNotifications: AppNotification[] = uniqueArtisans.map((artisanName, idx) => ({
+    const uniqueArtisans = Array.from(new Set(normalized.items.map((i) => i.artisanName)));
+    const sellerNotifications: AppNotification[] = uniqueArtisans.map((_artisanName, idx) => ({
       id: `notif_seller_${Date.now()}_${idx}`,
       recipientRole: 'artisan',
       recipientId: artisanProfile.id,
-      title: '🎉 New Customer Order Received!',
-      message: `Customer ${newOrder.shippingDetails.fullName} from ${newOrder.shippingDetails.city}, ${newOrder.shippingDetails.state} ordered from your collection. Open 'Ordered Products' to view full customer delivery details & dispatch.`,
+      title: sellerTitle,
+      message: sellerMsg,
       type: 'order_received',
-      orderId: newOrder.id,
+      orderId: normalized.id,
       timestamp: Date.now() + 10,
       read: false,
     }));
 
     setNotifications((prev) => [buyerNotification, ...sellerNotifications, ...prev]);
-    showToast('✨ Order placed successfully! Notifications sent to buyer and artisan seller.');
+    showToast(`✨ Order ${displayOrderRef}: ${normalized.status}`);
   };
 
-  // Customer Cancel Order Handler
+  // Customer Cancel Order Handler (Refund initiated ONLY if verified payment was Successful)
   const handleCancelOrder = (orderId: string, reason: string, comments?: string) => {
     const cancelledAt = new Date().toISOString();
+    const targetOrder = orders.find((o) => o.id === orderId);
+    const isVerifiedPaid = targetOrder?.paymentStatus === 'Successful';
+    const refundStatus = isVerifiedPaid ? 'Refund Pending' : 'Not Applicable';
+
+    // Sync cancellation to backend commerce store & release reserved inventory
+    fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason, comments }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.catalogSnapshot) {
+          applyCatalogSnapshot(data.catalogSnapshot);
+        }
+        if (data?.order) {
+          setOrders((prev) =>
+            prev.map((o) => (o.id === orderId ? { ...o, ...data.order } : o))
+          );
+        }
+      })
+      .catch(() => undefined);
+
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== orderId) return o;
+        const paid = o.paymentStatus === 'Successful';
+        const rStatus = paid ? 'Refund Pending' : 'Not Applicable';
         return {
           ...o,
           status: 'Cancelled' as OrderStatus,
+          paymentStatus: paid ? 'Refund Pending' : 'Cancelled',
+          refundStatus: rStatus,
           cancellationDetails: {
             reason,
             comments,
             cancelledAt,
-            refundStatus: 'Initiated',
+            refundStatus: rStatus,
           },
           trackingTimeline: [
             ...(o.trackingTimeline || []),
@@ -529,7 +961,9 @@ export default function App() {
               }),
               location: `${o.shippingDetails.city} Hub`,
               title: 'Order Cancelled',
-              description: `Cancelled by customer. Reason: ${reason}`,
+              description: `Cancelled by customer. Reason: ${reason}. ${
+                paid ? 'Refund queued for verification.' : 'No online settlement refund required.'
+              }`,
               completed: true,
               current: true,
             },
@@ -538,28 +972,28 @@ export default function App() {
       })
     );
 
-    const targetOrder = orders.find((o) => o.id === orderId);
     if (targetOrder) {
-      // Notify Artisan
+      const displayRef = targetOrder.orderCode || targetOrder.trackingId;
       const artisanNotif: AppNotification = {
         id: 'notif_artisan_cancel_' + Date.now(),
         recipientRole: 'artisan',
         recipientId: artisanProfile.id,
         title: '⚠️ Order Cancelled by Customer',
-        message: `Order #${targetOrder.trackingId} was cancelled by ${targetOrder.shippingDetails.fullName}. Reason: ${reason}. Do not dispatch.`,
+        message: `Order ${displayRef} was cancelled by ${targetOrder.shippingDetails.fullName}. Reason: ${reason}. Do not dispatch.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now(),
         read: false,
       };
 
-      // Notify Buyer
       const buyerNotif: AppNotification = {
         id: 'notif_buyer_cancel_' + Date.now(),
         recipientRole: 'customer',
         recipientId: targetOrder.customerId,
-        title: '✓ Order Cancelled & Refund Initiated',
-        message: `Your order #${targetOrder.trackingId} has been cancelled. 100% refund of ₹${targetOrder.totalAmount.toLocaleString('en-IN')} will be credited within 1-2 business days.`,
+        title: isVerifiedPaid ? '✓ Order Cancelled & Refund Pending' : '✓ Order Cancelled',
+        message: isVerifiedPaid
+          ? `Order ${displayRef} cancelled. Verified payment refund of ₹${targetOrder.totalAmount.toLocaleString('en-IN')} is now Pending.`
+          : `Order ${displayRef} has been cancelled. No refund required because no verified payment was settled.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now() + 5,
@@ -568,7 +1002,11 @@ export default function App() {
 
       setNotifications((prev) => [buyerNotif, artisanNotif, ...prev]);
     }
-    showToast('✓ Order cancelled successfully. 100% refund initiated.');
+    showToast(
+      isVerifiedPaid
+        ? '✓ Order cancelled. Verified payment refund is now Refund Pending.'
+        : `✓ Order cancelled (${refundStatus}).`
+    );
   };
 
   // Customer Return Request Handler
@@ -724,59 +1162,100 @@ export default function App() {
   };
 
   // Artisan Order Status Update & Notification to Buyer
-  const handleUpdateOrderStatus = (
+  const handleUpdateOrderStatus = async (
     orderId: string,
     newStatus: OrderStatus,
-    courierPartner: string = 'BlueDart Express',
-    note?: string
+    courierPartner?: string,
+    note?: string,
+    trackingId?: string
   ) => {
-    setOrders((prev) =>
-      prev.map((o) => {
-        if (o.id !== orderId) return o;
-
-        const updatedTimeline = [
-          ...(o.trackingTimeline || []),
-          {
-            date: new Date().toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            location: `${o.shippingDetails.city} Regional Hub`,
-            title: `Status: ${newStatus}`,
-            description: note || `Order updated by artisan to ${newStatus}.`,
-            completed: true,
-            current: true,
-          },
-        ];
-
-        return {
-          ...o,
-          status: newStatus,
-          courierPartner: courierPartner || o.courierPartner,
-          trackingTimeline: updatedTimeline,
-        };
-      })
-    );
-
-    // Send Notification to Customer Buyer
     const targetOrder = orders.find((o) => o.id === orderId);
-    if (targetOrder) {
+    const displayRef = targetOrder ? targetOrder.orderCode || targetOrder.trackingId : orderId;
+    const effectiveCourier = courierPartner || targetOrder?.courierPartner;
+    let resolvedOrderMeta: Order | undefined = targetOrder;
+
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus, courierPartner: effectiveCourier, trackingId, note }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 400 || res.status === 409) {
+        showToast(`⚠️ ${data?.error || 'Order status transition rejected by server.'}`);
+        return;
+      }
+      if (data?.catalogSnapshot) {
+        applyCatalogSnapshot(data.catalogSnapshot);
+      }
+      if (data?.order) {
+        resolvedOrderMeta = { ...(targetOrder || {}), ...data.order };
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? { ...o, ...data.order } : o))
+        );
+      } else {
+        setOrders((prev) =>
+          prev.map((o) => {
+            if (o.id !== orderId) return o;
+            const updatedTimeline = [
+              ...(o.trackingTimeline || []),
+              {
+                date: new Date().toLocaleDateString('en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                location: o.courierHub || `${o.shippingDetails.city} Regional Hub`,
+                title: `Status: ${newStatus}`,
+                description: note || `Order updated by artisan to ${newStatus}.`,
+                completed: true,
+                current: true,
+              },
+            ];
+            return {
+              ...o,
+              status: newStatus,
+              courierPartner: effectiveCourier || o.courierPartner,
+              trackingId: trackingId || o.trackingId,
+              trackingTimeline: updatedTimeline,
+            };
+          })
+        );
+      }
+    } catch {
+      // Fallback if server was temporarily unavailable for legacy local orders
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                status: newStatus,
+                courierPartner: effectiveCourier || o.courierPartner,
+                trackingId: trackingId || o.trackingId,
+              }
+            : o
+        )
+      );
+    }
+
+    if (resolvedOrderMeta) {
+      const notifCourier = resolvedOrderMeta.courierPartner || effectiveCourier || 'Manual Artisan Dispatch';
+      const notifTrack = resolvedOrderMeta.trackingId ? ` (Tracking: ${resolvedOrderMeta.trackingId})` : '';
       const customerNotif: AppNotification = {
         id: 'notif_cust_status_' + Date.now(),
         recipientRole: 'customer',
-        recipientId: targetOrder.customerId,
-        title: `🚚 Order #${targetOrder.trackingId} ${newStatus}`,
-        message: `Your handmade order has been updated to "${newStatus}" by ${artisanProfile.name}. Tracking partner: ${courierPartner}.`,
+        recipientId: resolvedOrderMeta.customerId,
+        title: `🚚 Order ${displayRef} ${newStatus}`,
+        message: `Your handmade order has been updated to "${newStatus}" by ${artisanProfile.name}. Courier: ${notifCourier}${notifTrack}.`,
         type: newStatus === 'Delivered' ? 'order_delivered' : 'order_dispatched',
-        orderId: targetOrder.id,
+        orderId: resolvedOrderMeta.id,
         timestamp: Date.now(),
         read: false,
       };
 
       setNotifications((prev) => [customerNotif, ...prev]);
-      showToast(`Order #${targetOrder.trackingId} updated to "${newStatus}". Customer notified!`);
+      showToast(`Order ${displayRef} updated to "${newStatus}". Customer notified!`);
     }
   };
 
@@ -1019,6 +1498,45 @@ export default function App() {
     }
   };
 
+  // 0. Dedicated Admin Portal Route (accessible from Login screen, protected by server Admin Passkey)
+  if (activeView === 'admin') {
+    return (
+      <div className="min-h-screen bg-[#F8F5F2] text-[#3E2723] p-4 sm:p-8">
+        <div className="max-w-7xl mx-auto">
+          <AdminView
+            products={products}
+            orders={orders}
+            artisanProfile={artisanProfile}
+            onSyncOrderFromServer={(updatedOrder, catalogSnapshot) => {
+              if (catalogSnapshot) {
+                applyCatalogSnapshot(catalogSnapshot);
+              }
+              setOrders((prev) =>
+                prev.map((o) => (o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o))
+              );
+              if (updatedOrder.paymentStatus === 'Successful') {
+                const ref = updatedOrder.orderCode || updatedOrder.trackingId;
+                const payNotif: AppNotification = {
+                  id: 'notif_pay_verified_' + Date.now(),
+                  recipientRole: 'customer',
+                  recipientId: updatedOrder.customerId,
+                  title: '✓ Payment Verified',
+                  message: `Payment for order ${ref} (₹${updatedOrder.totalAmount.toLocaleString('en-IN')}) has been verified.`,
+                  type: 'order_placed',
+                  orderId: updatedOrder.id,
+                  timestamp: Date.now(),
+                  read: false,
+                };
+                setNotifications((prev) => [payNotif, ...prev]);
+              }
+            }}
+            onExitAdmin={() => setActiveView(getInitialView(authSession))}
+          />
+        </div>
+      </div>
+    );
+  }
+
   // 1. Unauthenticated or Explicit Login View
   if (!authSession || !authSession.isAuthenticated || activeView === 'login') {
     return (
@@ -1034,6 +1552,7 @@ export default function App() {
         <KalaKritiLoginView
           onLoginSuccess={handleLoginSuccess}
           onOpenAskAi={() => setIsAskAiOpen(true)}
+          onOpenAdmin={() => setActiveView('admin')}
           initialStep="choose-role"
         />
 
@@ -1115,10 +1634,19 @@ export default function App() {
         {activeView === 'home' && (
           <CustomerShop
             products={products}
-            onSelectProduct={(p) => setSelectedProduct(p)}
+            onSelectProduct={handleSelectProduct}
             onAddToCart={(e, p) => handleAddToCart(e, p)}
             searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            cart={cart}
             onNavigateToArtisan={() => handleGuardedNavigate('artisan-dashboard')}
+            wishlistIds={wishlistIds}
+            onToggleWishlist={handleToggleWishlist}
+            reviews={reviews}
+            orders={orders}
+            activityEvents={activityEvents}
+            authSession={authSession}
+            onTrackSearch={(q) => trackActivity({ eventType: 'search', searchQuery: q })}
           />
         )}
 
@@ -1129,7 +1657,7 @@ export default function App() {
             authSession={authSession}
             onOpenProduct={(productId) => {
               const p = products.find((x) => x.id === productId);
-              if (p) setSelectedProduct(p);
+              if (p) handleSelectProduct(p);
             }}
             onNavigateToShop={() => setActiveView('home')}
             savedShippingDetails={savedShippingDetails}
@@ -1146,8 +1674,12 @@ export default function App() {
         {activeView === 'checkout' && (
           <CheckoutView
             items={cart}
+            products={products}
+            customerId={authSession?.userId}
             defaultShipping={savedShippingDetails}
             onOrderPlaced={handleOrderPlaced}
+            onApplyCatalogSnapshot={applyCatalogSnapshot}
+            onCancelOrder={handleCancelOrder}
             onBackToCart={() => {
               setActiveView('home');
               setIsCartOpen(true);
@@ -1164,13 +1696,14 @@ export default function App() {
             }}
             products={products}
             orders={orders}
+            reviews={reviews}
             customizations={customizations}
             onRefreshCustomizations={refreshCustomizations}
             onUpdateCustomizationStatus={handleUpdateCustomizationStatus}
             onProductPublished={handleProductPublished}
             onDeleteProduct={handleDeleteProduct}
             onUpdateOrderStatus={handleUpdateOrderStatus}
-            onSelectProduct={(p) => setSelectedProduct(p)}
+            onSelectProduct={handleSelectProduct}
             onOpenAskAi={() => setIsAskAiOpen(true)}
           />
         )}
@@ -1178,23 +1711,14 @@ export default function App() {
         {activeView === 'b2b' && (
           <B2BView
             products={products}
-            onOpenProduct={(p) => setSelectedProduct(p)}
+            onOpenProduct={handleSelectProduct}
           />
         )}
 
         {activeView === 'catalog' && (
           <WebCatalogView
             products={products}
-            onSelectProduct={(p) => setSelectedProduct(p)}
-          />
-        )}
-
-        {activeView === 'admin' && (
-          <AdminView
-            products={products}
-            orders={orders}
-            artisanProfile={artisanProfile}
-            onExitAdmin={() => handleGuardedNavigate('home')}
+            onSelectProduct={handleSelectProduct}
           />
         )}
       </main>
@@ -1230,6 +1754,10 @@ export default function App() {
           setIsCartOpen(false);
           setActiveView('checkout');
         }}
+        savedForLater={savedForLater}
+        onSaveForLater={handleSaveForLater}
+        onMoveToCart={handleMoveToCart}
+        onRemoveSaved={handleRemoveSaved}
       />
 
       {/* Notification Drawer */}
@@ -1255,7 +1783,7 @@ export default function App() {
         currentArtisanProfile={artisanProfile}
         currentRole={currentRole}
         onDeleteProduct={handleDeleteProduct}
-        onEditProduct={(p) => {
+        onEditProduct={() => {
           setSelectedProduct(null);
           setActiveView('artisan-dashboard');
         }}
@@ -1265,6 +1793,14 @@ export default function App() {
           setSelectedProduct(null);
           setActiveView('login');
         }}
+        isWishlisted={selectedProduct ? wishlistIds.includes(selectedProduct.id) : false}
+        onToggleWishlist={handleToggleWishlist}
+        reviews={reviews}
+        customerOrders={orders}
+        onAddReview={handleAddReview}
+        onEditReview={handleEditReview}
+        onDeleteReview={handleDeleteReview}
+        onArtisanReplyReview={handleArtisanReplyReview}
       />
 
       {/* Footer */}

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
-import { ShoppingBag } from 'lucide-react';
+import { ShoppingBag, Heart, Star, Sparkles } from 'lucide-react';
 
 interface ProductCardProps {
   product: Product;
@@ -10,6 +10,10 @@ interface ProductCardProps {
   showArtisan?: boolean;
   showStatus?: boolean;
   cartQty?: number;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (e: React.MouseEvent, product: Product) => void;
+  ratingSummary?: { avg: number; count: number };
+  similarityBadge?: { score: number; reason?: string };
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
@@ -19,6 +23,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   showArtisan = true,
   showStatus = false,
   cartQty = 0,
+  isWishlisted = false,
+  onToggleWishlist,
+  ratingSummary,
+  similarityBadge,
 }) => {
   const { language, t } = useLanguage();
 
@@ -49,10 +57,41 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </span>
         )}
 
-        {/* Status Tag */}
+        {/* Visual Search Match Badge */}
+        {similarityBadge && (
+          <span
+            title={similarityBadge.reason || 'AI Visual Match'}
+            className="absolute bottom-2.5 left-3 text-[10px] font-bold bg-[#244238]/90 text-white px-2.5 py-0.5 rounded-full shadow-2xs flex items-center gap-1"
+          >
+            <Sparkles className="w-3 h-3 text-[#D8962B]" />
+            {Math.round(similarityBadge.score)}% {language === 'hi' ? 'मिलान' : 'Match'}
+          </span>
+        )}
+
+        {/* Wishlist Heart Button (Customer Shopping) */}
+        {onToggleWishlist && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWishlist(e, product);
+            }}
+            aria-label={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+            title={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+            className={`absolute top-3 right-3 z-10 w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition-all cursor-pointer ${
+              isWishlisted
+                ? 'bg-[#8B5E34] text-white border-[#8B5E34] scale-105'
+                : 'bg-white/90 text-[#8B5E34] border-[#E6D5C3] hover:bg-[#FAF9F7]'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-white text-white' : ''}`} />
+          </button>
+        )}
+
+        {/* Status Tag (Artisan Inventory View) */}
         {showStatus && (
           <span
-            className={`absolute top-3 right-3 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+            className={`absolute top-3 left-3 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
               product.status === 'published'
                 ? 'bg-[#F5F1EE] text-[#8B5E34] border border-[#E6D5C3]'
                 : 'bg-[#FDFBF9] text-[#8C7355] border border-[#E6D5C3]'
@@ -66,15 +105,29 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Information */}
       <div className="flex flex-col flex-1 p-4 space-y-2">
         <div className="flex items-center justify-between gap-1 text-[11px] text-[#8B5E34] font-bold uppercase tracking-wider">
-          <span>{product.category}</span>
-          <span className="text-[10px] font-normal text-[#8C7355]">
-            {language === 'hi' ? 'हस्तनिर्मित' : 'Handmade'}
-          </span>
+          <span className="truncate">{product.category}</span>
+          {showStatus && product.productCode ? (
+            <span className="text-[10px] font-mono font-bold text-[#6D5843] bg-[#FAF9F7] px-1.5 py-0.5 rounded border border-[#E6D5C3] shrink-0">
+              {product.productCode}
+            </span>
+          ) : (
+            <span className="text-[10px] font-normal text-[#8C7355] shrink-0">
+              {language === 'hi' ? 'हस्तनिर्मित' : 'Handmade'}
+            </span>
+          )}
         </div>
 
         <h3 className="text-sm font-bold text-[#3E2723] leading-snug line-clamp-2 group-hover:text-[#8B5E34] transition-colors">
           {product.name}
         </h3>
+
+        {ratingSummary && ratingSummary.count > 0 && (
+          <div className="flex items-center gap-1 text-[11px] text-[#6D5843]">
+            <Star className="w-3.5 h-3.5 text-[#D8962B] fill-[#D8962B]" />
+            <span className="font-bold text-[#3E2723]">{ratingSummary.avg.toFixed(1)}</span>
+            <span className="text-[#8C7355]">({ratingSummary.count})</span>
+          </div>
+        )}
 
         {showArtisan && (
           <p className="text-[11px] text-[#8C7355] flex items-center gap-1">

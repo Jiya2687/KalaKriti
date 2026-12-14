@@ -1,5 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, Globe, Check, AlertCircle, RefreshCw, ArrowRight, Sparkles, Loader2 } from 'lucide-react';
+import {
+  Mic,
+  MicOff,
+  Globe,
+  Check,
+  AlertCircle,
+  RefreshCw,
+  ArrowRight,
+  Sparkles,
+  Loader2,
+  Play,
+  Pause,
+  Square,
+  RotateCcw,
+  Volume2,
+} from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
 interface VoiceRecorderModalProps {
@@ -9,7 +24,7 @@ interface VoiceRecorderModalProps {
   initialText?: string;
 }
 
-const SUPPORTED_SPOKEN_LANGUAGES = [
+const SUPPORTED_LANGUAGES = [
   { code: 'hi-IN', name: 'हिंदी (Hindi)', short: 'Hindi' },
   { code: 'en-IN', name: 'English (India)', short: 'English' },
   { code: 'gu-IN', name: 'ગુજરાતી (Gujarati)', short: 'Gujarati' },
@@ -17,11 +32,6 @@ const SUPPORTED_SPOKEN_LANGUAGES = [
   { code: 'bn-IN', name: 'বাংলা (Bengali)', short: 'Bengali' },
   { code: 'ta-IN', name: 'தமிழ் (Tamil)', short: 'Tamil' },
   { code: 'te-IN', name: 'తెలుగు (Telugu)', short: 'Telugu' },
-];
-
-const OUTPUT_LANGUAGES = [
-  { code: 'en', name: 'English', label: 'English (Global Catalog)' },
-  { code: 'hi', name: 'हिंदी', label: 'हिंदी (Hindi Catalog)' },
 ];
 
 export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
@@ -32,27 +42,40 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
 }) => {
   const { language, t } = useLanguage();
   const [spokenLang, setSpokenLang] = useState('hi-IN');
-  const [outputLang, setOutputLang] = useState<'en' | 'hi'>(language);
+  const [outputLang, setOutputLang] = useState('en-IN');
   const [isRecording, setIsRecording] = useState(false);
   const [spokenTranscript, setSpokenTranscript] = useState(initialText);
   const [translatedText, setTranslatedText] = useState('');
   const [isTranslating, setIsTranslating] = useState(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
   const [interimText, setInterimText] = useState('');
   const [audioLevel, setAudioLevel] = useState<number[]>([15, 25, 40, 60, 45, 30, 20]);
   const [statusMessage, setStatusMessage] = useState('');
 
+  // SpeechSynthesis Playback State
+  const [ttsStatus, setTtsStatus] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+
   const recognitionRef = useRef<any>(null);
   const waveIntervalRef = useRef<any>(null);
+  const committedTranscriptRef = useRef<string>(initialText);
 
   useEffect(() => {
     setSpokenTranscript(initialText);
+    committedTranscriptRef.current = initialText;
     setTranslatedText('');
-    setOutputLang(language);
+    setTranslationError(null);
+    setOutputLang(language === 'hi' ? 'hi-IN' : 'en-IN');
+    setTtsStatus('idle');
+    setTtsNotice(null);
     setStatusMessage(
       language === 'hi'
         ? 'माइक दबाकर अपनी शिल्प कला, सामग्री व कहानी के बारे में बोलें।'
         : 'Tap the microphone to speak naturally about your craft, materials & story.'
     );
+    return () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
   }, [initialText, isOpen, language]);
 
   useEffect(() => {
@@ -77,6 +100,13 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     };
   }, [isRecording]);
 
+  const stopSpeechPlayback = () => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setTtsStatus('idle');
+  };
+
   const startListening = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
@@ -92,6 +122,9 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
       if (recognitionRef.current) {
         recognitionRef.current.abort();
       }
+
+      // Snapshot existing user text cleanly before starting new continuous session
+      committedTranscriptRef.current = spokenTranscript.trim();
 
       const recognition = new SpeechRec();
       recognition.lang = spokenLang;
@@ -109,27 +142,26 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
       };
 
       recognition.onresult = (event: any) => {
-        let currentInterim = '';
-        let finalTranscriptPiece = '';
+        let sessionFinals = '';
+        let sessionInterim = '';
 
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
+        // Rebuild full session text from index 0 cleanly to eliminate cross-browser duplicate chunks
+        for (let i = 0; i < event.results.length; ++i) {
+          const piece = (event.results[i][0]?.transcript || '').trim();
+          if (!piece) continue;
           if (event.results[i].isFinal) {
-            finalTranscriptPiece += event.results[i][0].transcript + ' ';
+            sessionFinals += (sessionFinals ? ' ' : '') + piece;
           } else {
-            currentInterim += event.results[i][0].transcript;
+            sessionInterim += (sessionInterim ? ' ' : '') + piece;
           }
         }
 
-        if (finalTranscriptPiece) {
-          setSpokenTranscript((prev) =>
-            prev ? prev.trim() + ' ' + finalTranscriptPiece.trim() : finalTranscriptPiece.trim()
-          );
-        }
-        setInterimText(currentInterim);
+        const combined = [committedTranscriptRef.current, sessionFinals].filter(Boolean).join(' ');
+        setSpokenTranscript(combined);
+        setInterimText(sessionInterim);
       };
 
       recognition.onerror = (event: any) => {
-        console.warn('Speech recognition error:', event.error);
         if (event.error === 'not-allowed') {
           setStatusMessage(
             language === 'hi'
@@ -138,7 +170,9 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
           );
         } else if (event.error === 'no-speech') {
           setStatusMessage(
-            language === 'hi' ? 'कोई आवाज़ नहीं सुनी गई। पुनः माइक दबाएं।' : 'No speech detected. Tap microphone and speak again.'
+            language === 'hi'
+              ? 'कोई आवाज़ नहीं सुनी गई। पुनः माइक दबाएं।'
+              : 'No speech detected. Tap microphone and speak again.'
           );
         } else {
           setStatusMessage(`Notice: ${event.error}. You can also type directly below.`);
@@ -152,8 +186,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch (err: any) {
-      console.error('Error starting recognition:', err);
+    } catch {
       setIsRecording(false);
       setStatusMessage('Could not start microphone. Please type your description below.');
     }
@@ -170,12 +203,10 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     const fullText = (spokenTranscript + (interimText ? ' ' + interimText : '')).trim();
     if (!fullText) return;
 
+    stopSpeechPlayback();
     setIsTranslating(true);
+    setTranslationError(null);
     setStatusMessage(t.voiceTranslating);
-
-    const sourceLangObj = SUPPORTED_SPOKEN_LANGUAGES.find((l) => l.code === spokenLang);
-    const sourceLangName = sourceLangObj ? sourceLangObj.short : 'auto';
-    const targetLangName = outputLang === 'en' ? 'English' : 'Hindi';
 
     try {
       const res = await fetch('/api/gemini/translate-voice', {
@@ -183,48 +214,115 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: fullText,
-          sourceLang: sourceLangName,
-          targetLang: targetLangName,
+          sourceLang: spokenLang,
+          targetLang: outputLang,
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setTranslatedText(data.translatedText || fullText);
-        setStatusMessage(
-          language === 'hi'
-            ? '✨ अनुवाद सफलतापूर्वक पूरा हुआ! समीक्षा करके विवरण में लागू करें।'
-            : '✨ Translation completed successfully! Review and apply to product.'
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.translatedText) {
+        setTranslatedText('');
+        setTranslationError(
+          data.error ||
+            'Translation unavailable. Check GEMINI_API_KEY configuration on the server and try again.'
         );
-      } else {
-        // Fallback gracefully
-        setTranslatedText(fullText);
-        setStatusMessage('AI translation note: using transcribed text directly.');
+        setStatusMessage('Translation failed — original text preserved above.');
+        return;
       }
-    } catch (err) {
-      console.error('Translation error:', err);
-      setTranslatedText(fullText);
+
+      setTranslatedText(data.translatedText);
+      const targetName =
+        SUPPORTED_LANGUAGES.find((l) => l.code === outputLang)?.short || outputLang;
+      setStatusMessage(
+        language === 'hi'
+          ? `✨ ${targetName} में अनुवाद सफलतापूर्वक पूरा हुआ!`
+          : `✨ Translated to ${targetName} successfully! Listen or apply below.`
+      );
+    } catch (err: any) {
+      setTranslatedText('');
+      setTranslationError(err?.message || 'Network error while translating voice transcript.');
     } finally {
       setIsTranslating(false);
+    }
+  };
+
+  const handlePlayTranslatedAudio = (restart = false) => {
+    const textToSpeak = translatedText.trim();
+    if (!textToSpeak) return;
+
+    if (!('speechSynthesis' in window)) {
+      setTtsNotice('Speech synthesis playback is not supported in this browser.');
+      return;
+    }
+
+    if (!restart && ttsStatus === 'paused') {
+      window.speechSynthesis.resume();
+      setTtsStatus('playing');
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    setTtsNotice(null);
+
+    const voices = window.speechSynthesis.getVoices();
+    const langPrefix = outputLang.split('-')[0];
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === outputLang.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
+
+    if (voices.length > 0 && !matchedVoice) {
+      const targetLabel = SUPPORTED_LANGUAGES.find((l) => l.code === outputLang)?.short || outputLang;
+      setTtsNotice(
+        `No native ${targetLabel} system voice detected on this device; attempting browser fallback synthesis.`
+      );
+    }
+
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = outputLang;
+    if (matchedVoice) utterance.voice = matchedVoice;
+    utterance.rate = 0.95;
+    utterance.onstart = () => setTtsStatus('playing');
+    utterance.onend = () => setTtsStatus('idle');
+    utterance.onerror = () => {
+      setTtsStatus('idle');
+      setTtsNotice('Audio playback interrupted or unavailable for this regional voice.');
+    };
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handlePauseTranslatedAudio = () => {
+    if ('speechSynthesis' in window && ttsStatus === 'playing') {
+      window.speechSynthesis.pause();
+      setTtsStatus('paused');
     }
   };
 
   const handleApply = () => {
     const finalText = (translatedText || spokenTranscript || interimText).trim();
     if (!finalText) {
-      setStatusMessage(language === 'hi' ? 'कृपया पहले कुछ बोलें या टाइप करें।' : 'Please speak or type a description before applying.');
+      setStatusMessage(
+        language === 'hi'
+          ? 'कृपया पहले कुछ बोलें या टाइप करें।'
+          : 'Please speak or type a description before applying.'
+      );
       return;
     }
     stopListening();
+    stopSpeechPlayback();
     onTranscriptComplete(finalText, outputLang);
     onClose();
   };
 
   const handleClear = () => {
+    stopSpeechPlayback();
     setSpokenTranscript('');
+    committedTranscriptRef.current = '';
     setTranslatedText('');
+    setTranslationError(null);
     setInterimText('');
-    setStatusMessage(language === 'hi' ? 'साफ़ किया गया। पुनः बोलें।' : 'Cleared. Tap microphone to speak again.');
+    setStatusMessage(
+      language === 'hi' ? 'साफ़ किया गया। पुनः बोलें।' : 'Cleared. Tap microphone to speak again.'
+    );
   };
 
   if (!isOpen) return null;
@@ -244,8 +342,8 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
               </h3>
               <p className="text-xs text-[#8C7355]">
                 {language === 'hi'
-                  ? 'अपनी मातृभाषा में बोलें और वांछित कैटलॉग भाषा में AI अनुवाद प्राप्त करें'
-                  : 'Speak in your native artisan dialect with intelligent listing translation'}
+                  ? 'अपनी मातृभाषा में बोलें और किसी भी भारतीय या अंग्रेज़ी भाषा में अनुवाद व ऑडियो पाएं'
+                  : 'Speak in your dialect, translate across all 7 Indian languages, and play audio'}
               </p>
             </div>
           </div>
@@ -253,6 +351,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
             type="button"
             onClick={() => {
               stopListening();
+              stopSpeechPlayback();
               onClose();
             }}
             className="text-[#8C7355] hover:text-[#3E2723] p-1.5 rounded-lg hover:bg-black/5 transition-colors"
@@ -263,7 +362,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          {/* Dual Language Selector: Spoken Language & Output Language */}
+          {/* Dual Language Selector: Spoken Language & Output Language (All 7 ISO codes) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl">
             {/* Spoken Language */}
             <div className="space-y-2">
@@ -271,7 +370,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                 <Globe className="w-3.5 h-3.5 text-[#8B5E34]" /> {t.voiceSpokenLang}
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {SUPPORTED_SPOKEN_LANGUAGES.map((lang) => (
+                {SUPPORTED_LANGUAGES.map((lang) => (
                   <button
                     key={lang.code}
                     type="button"
@@ -291,31 +390,32 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
               </div>
             </div>
 
-            {/* Output Language */}
+            {/* Output Language (All 7 Languages) */}
             <div className="space-y-2">
               <label className="flex items-center gap-1.5 text-xs font-bold text-[#8B5E34] uppercase tracking-wider">
                 <ArrowRight className="w-3.5 h-3.5 text-[#8B5E34]" /> {t.voiceOutputLang}
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {OUTPUT_LANGUAGES.map((lang) => (
+                {SUPPORTED_LANGUAGES.map((lang) => (
                   <button
                     key={lang.code}
                     type="button"
-                    onClick={() => setOutputLang(lang.code as 'en' | 'hi')}
-                    className={`px-3 py-1.5 text-[11px] font-bold rounded-lg border transition-all ${
+                    onClick={() => {
+                      stopSpeechPlayback();
+                      setOutputLang(lang.code);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-all ${
                       outputLang === lang.code
                         ? 'bg-[#3E2723] text-white border-[#3E2723] shadow-2xs'
                         : 'bg-white text-[#3E2723] border-[#E6D5C3] hover:bg-[#F5F1EE]'
                     }`}
                   >
-                    {lang.label}
+                    {lang.name}
                   </button>
                 ))}
               </div>
               <p className="text-[10px] text-[#8C7355] italic">
-                {language === 'hi'
-                  ? 'आपकी बोली को इस भाषा में सटीक उत्पाद विवरण में बदला जाएगा।'
-                  : 'AI automatically translates your spoken dialect into this listing language.'}
+                Supports translation & audio playback across all 7 regional languages.
               </p>
             </div>
           </div>
@@ -334,7 +434,6 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
               {isRecording ? <MicOff className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
             </button>
 
-            {/* Audio Wave Visualizer */}
             <div className="flex items-center gap-1.5 h-6 mt-3">
               {audioLevel.map((height, i) => (
                 <div
@@ -360,7 +459,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                 <label className="text-xs font-bold text-[#8B5E34] uppercase tracking-wider flex items-center gap-1">
                   <span>{t.voiceOriginalSpoken}</span>
                   <span className="font-normal text-[10px] lowercase text-[#8C7355]">
-                    ({SUPPORTED_SPOKEN_LANGUAGES.find((l) => l.code === spokenLang)?.short})
+                    ({SUPPORTED_LANGUAGES.find((l) => l.code === spokenLang)?.short})
                   </span>
                 </label>
                 {spokenTranscript && (
@@ -373,23 +472,24 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                   </button>
                 )}
               </div>
-              <div className="relative">
-                <textarea
-                  value={spokenTranscript + (interimText ? ' ' + interimText : '')}
-                  onChange={(e) => setSpokenTranscript(e.target.value)}
-                  placeholder={
-                    language === 'hi'
-                      ? 'आपकी आवाज़ यहाँ वास्तविक समय में दिखाई देगी। आप सीधे टाइप या संपादित भी कर सकते हैं...'
-                      : 'Your spoken voice will appear here in real-time. You can also type or edit directly...'
-                  }
-                  rows={3}
-                  className="w-full p-3 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723] leading-relaxed resize-y"
-                />
-              </div>
+              <textarea
+                value={spokenTranscript + (interimText ? ' ' + interimText : '')}
+                onChange={(e) => {
+                  setSpokenTranscript(e.target.value);
+                  committedTranscriptRef.current = e.target.value;
+                }}
+                placeholder={
+                  language === 'hi'
+                    ? 'आपकी आवाज़ यहाँ वास्तविक समय में दिखाई देगी। आप सीधे टाइप या संपादित भी कर सकते हैं...'
+                    : 'Your spoken voice will appear here in real-time. You can also type or edit directly...'
+                }
+                rows={3}
+                className="w-full p-3 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723] leading-relaxed resize-y"
+              />
             </div>
 
             {/* Translate Button */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <p className="text-[11px] text-[#8C7355] flex items-center gap-1">
                 <AlertCircle className="w-3.5 h-3.5 text-[#8B5E34]" />
                 {language === 'hi'
@@ -416,16 +516,73 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
               </button>
             </div>
 
-            {/* Translated Output Area if translated or selected */}
+            {translationError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{translationError}</span>
+              </div>
+            )}
+
+            {/* Translated Output Area + Play Translated Audio Controls */}
             {(translatedText || isTranslating) && (
-              <div className="space-y-1.5 p-3.5 bg-[#FAF9F7] border border-[#8B5E34]/30 rounded-2xl animate-in fade-in duration-150">
-                <label className="text-xs font-bold text-[#3E2723] uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#8B5E34]" />
-                  <span>{t.voiceTranslatedOutput}</span>
-                  <span className="font-normal text-[10px] lowercase text-[#8C7355]">
-                    ({outputLang === 'en' ? 'English' : 'हिंदी'})
-                  </span>
-                </label>
+              <div className="space-y-2.5 p-3.5 bg-[#FAF9F7] border border-[#8B5E34]/30 rounded-2xl animate-in fade-in duration-150">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-[#3E2723] uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#8B5E34]" />
+                    <span>{t.voiceTranslatedOutput}</span>
+                    <span className="font-normal text-[10px] text-[#8C7355]">
+                      ({SUPPORTED_LANGUAGES.find((l) => l.code === outputLang)?.short})
+                    </span>
+                  </label>
+
+                  {/* Play / Pause / Stop / Replay Audio Controls */}
+                  {translatedText && (
+                    <div className="flex items-center gap-1.5">
+                      {ttsStatus === 'playing' ? (
+                        <button
+                          type="button"
+                          onClick={handlePauseTranslatedAudio}
+                          className="px-2.5 py-1 bg-[#3E2723] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pause className="w-3 h-3" /> Pause
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handlePlayTranslatedAudio(false)}
+                          className="px-2.5 py-1 bg-[#8B5E34] hover:bg-[#734B26] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Play className="w-3 h-3" />{' '}
+                          {ttsStatus === 'paused' ? 'Resume' : 'Play Translated Audio'}
+                        </button>
+                      )}
+                      {ttsStatus !== 'idle' && (
+                        <button
+                          type="button"
+                          onClick={stopSpeechPlayback}
+                          className="px-2 py-1 bg-white border border-[#E6D5C3] text-[#3E2723] rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Square className="w-3 h-3" /> Stop
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handlePlayTranslatedAudio(true)}
+                        className="px-2 py-1 bg-white border border-[#E6D5C3] text-[#8B5E34] rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        title="Replay translated audio"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Replay
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {ttsNotice && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" /> {ttsNotice}
+                  </p>
+                )}
+
                 <textarea
                   value={translatedText}
                   onChange={(e) => setTranslatedText(e.target.value)}
@@ -443,6 +600,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
             type="button"
             onClick={() => {
               stopListening();
+              stopSpeechPlayback();
               onClose();
             }}
             className="px-4 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] hover:bg-black/5 rounded-xl transition-colors"
@@ -471,3 +629,4 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     </div>
   );
 };
+
