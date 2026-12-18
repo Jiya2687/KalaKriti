@@ -61,22 +61,76 @@ function getGemini(): GoogleGenAI {
   return aiClient;
 }
 
+// Dedicated v1beta audio client for gemini-3.5-transcribe & gemini-3.8-flash-lite-tts
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY || "",
+  apiVersion: "v1beta",
+  httpOptions: {
+    headers: {
+      "User-Agent": "aistudio-build",
+    },
+  },
+});
+
+const CANONICAL_VOICE_LANG_MAP: Record<string, string> = {
+  "hi-in": "hi-IN",
+  hi: "hi-IN",
+  hindi: "hi-IN",
+  "en-in": "en-IN",
+  "en-us": "en-IN",
+  "en-gb": "en-IN",
+  en: "en-IN",
+  english: "en-IN",
+  "gu-in": "gu-IN",
+  gu: "gu-IN",
+  gujarati: "gu-IN",
+  "mr-in": "mr-IN",
+  mr: "mr-IN",
+  marathi: "mr-IN",
+  "bn-in": "bn-IN",
+  bn: "bn-IN",
+  bengali: "bn-IN",
+  "ta-in": "ta-IN",
+  ta: "ta-IN",
+  tamil: "ta-IN",
+  "te-in": "te-IN",
+  te: "te-IN",
+  telugu: "te-IN",
+};
+
 const LANGUAGE_LABEL_MAP: Record<string, string> = {
   "hi-IN": "Hindi",
-  hi: "Hindi",
   "en-IN": "English",
-  en: "English",
   "gu-IN": "Gujarati",
-  gu: "Gujarati",
   "mr-IN": "Marathi",
-  mr: "Marathi",
   "bn-IN": "Bengali",
-  bn: "Bengali",
   "ta-IN": "Tamil",
-  ta: "Tamil",
   "te-IN": "Telugu",
-  te: "Telugu",
 };
+
+const VOICE_SCRIPT_REGEX_MAP: Record<string, RegExp> = {
+  "hi-IN": /[\u0900-\u097F]/,
+  "mr-IN": /[\u0900-\u097F]/,
+  "gu-IN": /[\u0A80-\u0AFF]/,
+  "bn-IN": /[\u0980-\u09FF]/,
+  "ta-IN": /[\u0B80-\u0BFF]/,
+  "te-IN": /[\u0C00-\u0C7F]/,
+  "en-IN": /[A-Za-z]/,
+};
+
+function resolveSupportedVoiceLang(rawCode?: string): string | null {
+  if (!rawCode || typeof rawCode !== "string") return null;
+  const normalized = rawCode.trim().toLowerCase();
+  return CANONICAL_VOICE_LANG_MAP[normalized] || null;
+}
+
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/```$/i, "").trim();
+  }
+  return trimmed;
+}
 
 function computeAiFulfillmentHeuristic(order: ServerOrderRecord) {
   const totalQty = order.items.reduce((s, i) => s + i.qty, 0);
@@ -2070,79 +2124,270 @@ User message: "${message}"`;
   });
 
   // ============================================================================
-  // MULTILINGUAL VOICE TRANSLATION (Strict 7 ISO codes, auto-detect source, explicit error if key missing)
+  // MULTILINGUAL VOICE TRANSLATION, TRANSCRIPTION & TTS (All 7 ISO codes)
   // ============================================================================
   app.post("/api/gemini/translate-voice", async (req, res) => {
     try {
       const { text, sourceLang, targetLang } = req.body;
-      if (!text || !String(text).trim()) {
-        return res.status(400).json({ error: "Text is required for translation" });
+      const cleanText = String(text || "").trim();
+      if (!cleanText) {
+        return res.status(400).json({
+          error: "Spoken or typed text cannot be empty.",
+          emptySpeech: true,
+          translated: false,
+        });
       }
 
-      const sourceLanguageHint =
-        sourceLang && sourceLang !== "auto" ? LANGUAGE_LABEL_MAP[sourceLang] || sourceLang : "auto-detect";
-      const targetLanguageName = LANGUAGE_LABEL_MAP[targetLang] || "English";
-      const targetCode = targetLang || "en-IN";
+      const targetCode = resolveSupportedVoiceLang(targetLang);
+      if (!targetCode) {
+        return res.status(400).json({
+          error: `Unsupported target language "${String(targetLang || "")}". Supported languages: ${Object.keys(LANGUAGE_LABEL_MAP).join(", ")}.`,
+          unsupportedLanguage: true,
+          translated: false,
+        });
+      }
+
+      let sourceCode: string | null = null;
+      if (sourceLang && String(sourceLang).trim().toLowerCase() !== "auto") {
+        sourceCode = resolveSupportedVoiceLang(sourceLang);
+        if (!sourceCode) {
+          return res.status(400).json({
+            error: `Unsupported source language "${String(sourceLang)}".`,
+            unsupportedLanguage: true,
+            translated: false,
+          });
+        }
+      }
+
+      const sourceLanguageHint = sourceCode ? LANGUAGE_LABEL_MAP[sourceCode] : "auto-detect";
+      const targetLanguageName = LANGUAGE_LABEL_MAP[targetCode];
 
       if (!process.env.GEMINI_API_KEY) {
         return res.status(503).json({
           error:
-            "Translation service unavailable: GEMINI_API_KEY is not configured on the server. Please set GEMINI_API_KEY to enable multilingual AI translation.",
+            "Translation service unavailable: GEMINI_API_KEY is not configured on the server. Set GEMINI_API_KEY in Settings > Secrets to enable multilingual AI translation.",
           translated: false,
         });
       }
 
       const ai = getGemini();
-      const prompt = `You are an expert multilingual translator specializing in Indian handicrafts, textiles, pottery, and cultural artifacts for KalaKriti.
+      const buildPrompt = (strictRetry = false) => `You are an expert multilingual translator specializing in Indian handicrafts, textiles, pottery, and cultural artifacts for KalaKriti.
 First, auto-detect the actual language(s) of the input text below (do not assume it matches the UI hint "${sourceLanguageHint}" if the text is written in another language or script).
 Then translate EVERY sentence and detail completely, accurately, and naturally into ${targetLanguageName} (${targetCode}).
 CRITICAL RULES:
-- The entire "translatedText" output MUST be written in ${targetLanguageName}'s native script (for example: Devanagari for Hindi/Marathi, Gujarati script for Gujarati, Bengali script for Bengali, Tamil script for Tamil, Telugu script for Telugu, English Latin script for English).
-- Do NOT leave untranslated English or Hindi sentences/clauses inside a different target language. Transliterate proper craft names or regional nouns (e.g., Ajrakh, Kalamkari, Terracotta, Zari, Pashmina, Chanderi, Madhubani, Dokra) into the ${targetLanguageName} native script naturally so TTS voice synthesis reads the entire text smoothly in ${targetLanguageName}.
-- Never summarize or drop details; translate the full meaning faithfully.
+- The entire "translatedText" output MUST be written in ${targetLanguageName}'s native script (Devanagari for Hindi/Marathi, Gujarati script for Gujarati, Bengali script for Bengali, Tamil script for Tamil, Telugu script for Telugu, English Latin script for English).
+- Do NOT leave untranslated English or Hindi sentences/clauses inside a different target language. Transliterate craft names or regional nouns (e.g., Ajrakh, Kalamkari, Terracotta, Zari, Pashmina, Chanderi, Madhubani, Dokra) naturally into ${targetLanguageName}'s script so native speakers and TTS voice synthesis read the entire text smoothly in ${targetLanguageName}.
+- Never summarize, omit details, or echo back the source language unchanged when the target language differs.
+${strictRetry ? `- IMPORTANT: Your previous attempt did not use ${targetLanguageName} (${targetCode}) script. Output "translatedText" strictly in ${targetLanguageName} native script now.` : ""}
 
 Text to translate:
-"""${String(text).trim()}"""
+"""${cleanText}"""
 
 Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              translatedText: { type: Type.STRING },
-              detectedSourceLanguage: { type: Type.STRING },
+      const runTranslateCall = async (strictRetry: boolean) => {
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: buildPrompt(strictRetry),
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                translatedText: { type: Type.STRING },
+                detectedSourceLanguage: { type: Type.STRING },
+              },
+              required: ["translatedText", "detectedSourceLanguage"],
             },
-            required: ["translatedText", "detectedSourceLanguage"],
           },
-        },
-      });
+        });
+        return JSON.parse(stripJsonCodeFence(response.text || "{}"));
+      };
 
-      const parsed = JSON.parse(response.text || "{}");
-      if (!parsed.translatedText || !String(parsed.translatedText).trim()) {
+      let parsed = await runTranslateCall(false);
+      let translatedOut = String(parsed?.translatedText || "").trim();
+
+      const expectedScript = VOICE_SCRIPT_REGEX_MAP[targetCode];
+      if (translatedOut && expectedScript && !expectedScript.test(translatedOut)) {
+        parsed = await runTranslateCall(true);
+        translatedOut = String(parsed?.translatedText || "").trim();
+      }
+
+      if (!translatedOut) {
         return res.status(502).json({
           error: "Translation model returned an empty result. Please retry.",
           translated: false,
         });
       }
 
+      if (expectedScript && !expectedScript.test(translatedOut)) {
+        return res.status(502).json({
+          error: `Translation output could not be verified in ${targetLanguageName} script. Please retry.`,
+          translated: false,
+        });
+      }
+
       return res.json({
-        translatedText: String(parsed.translatedText).trim(),
-        detectedSourceLanguage: parsed.detectedSourceLanguage || sourceLanguageHint,
+        translatedText: translatedOut,
+        detectedSourceLanguage: parsed?.detectedSourceLanguage || sourceLanguageHint,
         targetLanguage: targetLanguageName,
         targetLangCode: targetCode,
         translated: true,
       });
     } catch (err: any) {
       console.error("Voice translation error:", err);
-      return res.status(500).json({
-        error: err.message || "Failed to translate transcript",
+      const msg = String(err?.message || "Failed to translate transcript");
+      const status = msg.includes("403") || msg.includes("API_KEY_INVALID") ? 403 : msg.includes("429") ? 429 : 500;
+      return res.status(status).json({
+        error: msg,
         translated: false,
       });
+    }
+  });
+
+  app.post("/api/gemini/transcribe-voice", async (req, res) => {
+    try {
+      const { audioBase64, mimeType, sourceLang } = req.body;
+      if (!audioBase64 || typeof audioBase64 !== "string") {
+        return res.status(400).json({ error: "Recorded audio data is required.", transcribed: false });
+      }
+
+      let canonicalSource: string | null = null;
+      if (sourceLang && String(sourceLang).trim().toLowerCase() !== "auto") {
+        canonicalSource = resolveSupportedVoiceLang(sourceLang);
+        if (!canonicalSource) {
+          return res.status(400).json({
+            error: `Unsupported spoken language "${String(sourceLang)}".`,
+            unsupportedLanguage: true,
+            transcribed: false,
+          });
+        }
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(503).json({
+          error:
+            "Audio transcription unavailable: GEMINI_API_KEY is not configured on the server. Set GEMINI_API_KEY in Settings > Secrets.",
+          transcribed: false,
+        });
+      }
+
+      let cleanBase64 = audioBase64;
+      let cleanMime = typeof mimeType === "string" && mimeType.startsWith("audio/") ? mimeType : "audio/webm";
+      if (audioBase64.startsWith("data:")) {
+        const parts = audioBase64.split(";base64,");
+        cleanMime = parts[0].replace("data:", "") || cleanMime;
+        cleanBase64 = parts[1] || "";
+      }
+      cleanMime = cleanMime.split(";")[0].trim();
+
+      if (!cleanBase64) {
+        return res.status(400).json({ error: "Audio payload was empty.", emptySpeech: true, transcribed: false });
+      }
+
+      const langName = canonicalSource ? LANGUAGE_LABEL_MAP[canonicalSource] : "the speaker's language";
+      const interaction = await audioAi.interactions.create({
+        model: "gemini-3.5-transcribe",
+        input: [
+          {
+            type: "audio",
+            data: cleanBase64,
+            mime_type: cleanMime,
+          },
+          {
+            type: "text",
+            text: `Transcribe the spoken audio verbatim in ${langName} using its native script (or Latin script if English). Do not translate it into another language. If there is no intelligible speech or only silence, reply strictly with "__NO_SPEECH__".`,
+          },
+        ],
+        store: false,
+      });
+
+      const transcript = String(interaction.output_text || "").trim();
+      if (!transcript || transcript === "__NO_SPEECH__") {
+        return res.status(422).json({
+          error: "No speech detected in the recording. Please speak clearly and try again.",
+          emptySpeech: true,
+          transcribed: false,
+        });
+      }
+
+      return res.json({
+        transcript,
+        languageCode: canonicalSource || "auto",
+        transcribed: true,
+      });
+    } catch (err: any) {
+      console.error("Audio transcription error:", err);
+      return res.status(500).json({
+        error: err?.message || "Failed to transcribe recorded audio.",
+        transcribed: false,
+      });
+    }
+  });
+
+  app.post("/api/gemini/tts", async (req, res) => {
+    try {
+      const { text, targetLang } = req.body;
+      const cleanText = String(text || "").trim();
+      if (!cleanText) {
+        return res.status(400).json({ error: "Text is required for speech synthesis." });
+      }
+
+      const canonicalTarget = resolveSupportedVoiceLang(targetLang);
+      if (!canonicalTarget) {
+        return res.status(400).json({
+          error: `Unsupported audio language "${String(targetLang || "")}".`,
+          unsupportedLanguage: true,
+        });
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(503).json({
+          configured: false,
+          error: "Neural TTS unavailable: GEMINI_API_KEY is not configured on the server.",
+        });
+      }
+
+      const synthesize = async (includeLangTag: boolean) =>
+        audioAi.interactions.create({
+          model: "gemini-3.8-flash-lite-tts",
+          input: [
+            {
+              type: "text",
+              text: cleanText.slice(0, 2000),
+            },
+          ],
+          response_format: { type: "audio" },
+          generation_config: {
+            speech_config: [
+              includeLangTag
+                ? { language: canonicalTarget, voice: "Kore" }
+                : { voice: "Kore" },
+            ],
+          },
+          store: false,
+        });
+
+      let interaction;
+      try {
+        interaction = await synthesize(true);
+      } catch {
+        interaction = await synthesize(false);
+      }
+
+      const audio = interaction?.output_audio;
+      if (!audio?.data) {
+        return res.status(502).json({ error: "Speech synthesis returned empty audio." });
+      }
+
+      return res.json({
+        audioBase64: audio.data,
+        mimeType: audio.mime_type || "audio/wav",
+        language: canonicalTarget,
+      });
+    } catch (err: any) {
+      console.error("TTS synthesis error:", err);
+      return res.status(500).json({ error: err?.message || "Failed to generate spoken audio." });
     }
   });
 

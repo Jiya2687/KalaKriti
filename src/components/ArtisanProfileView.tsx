@@ -4,6 +4,13 @@ import { VoiceRecorderModal } from './VoiceRecorderModal';
 import { ArtisanAnnualReport } from './ArtisanAnnualReport';
 import { useLanguage } from '../context/LanguageContext';
 import {
+  AudioPlaybackController,
+  normalizeVoiceLangCode,
+  matchesExpectedTargetScript,
+  playTargetLanguageAudio,
+  transcribeRecordedAudioBlob,
+} from '../lib/voiceUtils';
+import {
   User,
   QrCode,
   Mic,
@@ -91,8 +98,15 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
     draft?.formData?.translatedStoryLanguage || 'en-IN'
   );
   const [isTranslatingStory, setIsTranslatingStory] = useState(false);
+  const [isTranscribingStory, setIsTranscribingStory] = useState(false);
   const [storyTranslateError, setStoryTranslateError] = useState<string | null>(null);
+  const [storyAudioNotice, setStoryAudioNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const storyRecognitionRef = useRef<any>(null);
+  const storyMediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const storyMediaStreamRef = useRef<MediaStream | null>(null);
+  const storyAudioChunksRef = useRef<Blob[]>([]);
+  const storyAudioControllerRef = useRef<AudioPlaybackController | null>(null);
 
   // QR Modal Section State
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(draft?.isQrModalOpen || false);
@@ -101,12 +115,61 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   const [qrCopied, setQrCopied] = useState(false);
   const [qrKey, setQrKey] = useState<number>(Date.now());
 
+  const stopStoryAudioPlayback = () => {
+    if (storyAudioControllerRef.current) {
+      storyAudioControllerRef.current.stop();
+      storyAudioControllerRef.current = null;
+    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsPlayingVoiceStory(false);
+    setIsPlayingTranslatedStory(false);
+  };
+
+  const cleanupStoryRecording = () => {
+    if (storyRecognitionRef.current) {
+      try {
+        storyRecognitionRef.current.onresult = null;
+        storyRecognitionRef.current.onerror = null;
+        storyRecognitionRef.current.onend = null;
+        storyRecognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+      storyRecognitionRef.current = null;
+    }
+    if (storyMediaRecorderRef.current && storyMediaRecorderRef.current.state !== 'inactive') {
+      try {
+        storyMediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    storyMediaRecorderRef.current = null;
+    if (storyMediaStreamRef.current) {
+      storyMediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      storyMediaStreamRef.current = null;
+    }
+    setIsRecordingVoiceStory(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      cleanupStoryRecording();
+      stopStoryAudioPlayback();
+    };
+  }, []);
+
   // Photo Upload Handler
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('Profile photo size should be under 5MB.');
+      setErrorMsg(
+        language === 'hi'
+          ? 'प्रोफ़ाइल फ़ोटो का आकार 5MB से कम होना चाहिए।'
+          : 'Profile photo size should be under 5MB.'
+      );
       return;
     }
     const reader = new FileReader();
@@ -119,54 +182,76 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   };
 
   const resolveStoryLocale = (shortCode?: string) =>
-    VOICE_LANG_TO_ISO[shortCode || 'hi'] || shortCode || 'hi-IN';
+    VOICE_LANG_TO_ISO[shortCode || 'hi'] || normalizeVoiceLangCode(shortCode) || 'hi-IN';
 
   // Voice Story Speech Synthesis (all 7 languages)
-  const handleTogglePlayVoiceStory = () => {
-    if (!('speechSynthesis' in window)) return;
+  const handleTogglePlayVoiceStory = async () => {
     if (isPlayingVoiceStory) {
-      window.speechSynthesis.cancel();
-      setIsPlayingVoiceStory(false);
+      stopStoryAudioPlayback();
       return;
     }
 
-    window.speechSynthesis.cancel();
-    setIsPlayingTranslatedStory(false);
+    stopStoryAudioPlayback();
+    setStoryAudioNotice(null);
     const text =
       formData.story ||
       formData.bio ||
       `नमस्ते, मेरा नाम ${formData.name} है। मैं ${formData.location} से हूँ और विगत ${formData.experienceYears} वर्षों से ${formData.craft} की पारंपरिक हस्तकला का निर्माण कर रहा हूँ।`;
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = resolveStoryLocale(formData.voiceStoryLanguage);
-    utterance.rate = 0.95;
-    utterance.onstart = () => setIsPlayingVoiceStory(true);
-    utterance.onend = () => setIsPlayingVoiceStory(false);
-    utterance.onerror = () => setIsPlayingVoiceStory(false);
-    window.speechSynthesis.speak(utterance);
+    const controller = await playTargetLanguageAudio({
+      text,
+      targetLang: resolveStoryLocale(formData.voiceStoryLanguage),
+      uiLanguage: language,
+      onStart: () => setIsPlayingVoiceStory(true),
+      onEnd: () => {
+        setIsPlayingVoiceStory(false);
+        storyAudioControllerRef.current = null;
+      },
+      onNotice: (msg) => setStoryAudioNotice(msg),
+      onError: (msg) => {
+        setStoryAudioNotice(msg);
+        setIsPlayingVoiceStory(false);
+      },
+    });
+    if (controller) {
+      storyAudioControllerRef.current = controller;
+    }
   };
 
   // Play Translated Story Audio
-  const handleTogglePlayTranslatedStory = () => {
-    if (!('speechSynthesis' in window) || !formData.translatedStory) return;
+  const handleTogglePlayTranslatedStory = async () => {
+    if (!formData.translatedStory) return;
     if (isPlayingTranslatedStory) {
-      window.speechSynthesis.cancel();
-      setIsPlayingTranslatedStory(false);
+      stopStoryAudioPlayback();
       return;
     }
 
-    window.speechSynthesis.cancel();
-    setIsPlayingVoiceStory(false);
-    const utterance = new SpeechSynthesisUtterance(formData.translatedStory);
-    utterance.lang = formData.translatedStoryLanguage || storyTranslateTarget || 'en-IN';
-    utterance.rate = 0.95;
-    utterance.onstart = () => setIsPlayingTranslatedStory(true);
-    utterance.onend = () => setIsPlayingTranslatedStory(false);
-    utterance.onerror = () => setIsPlayingTranslatedStory(false);
-    window.speechSynthesis.speak(utterance);
+    stopStoryAudioPlayback();
+    setStoryAudioNotice(null);
+    const targetIso =
+      normalizeVoiceLangCode(formData.translatedStoryLanguage || storyTranslateTarget) || 'en-IN';
+
+    const controller = await playTargetLanguageAudio({
+      text: formData.translatedStory,
+      targetLang: targetIso,
+      uiLanguage: language,
+      onStart: () => setIsPlayingTranslatedStory(true),
+      onEnd: () => {
+        setIsPlayingTranslatedStory(false);
+        storyAudioControllerRef.current = null;
+      },
+      onNotice: (msg) => setStoryAudioNotice(msg),
+      onError: (msg) => {
+        setStoryAudioNotice(msg);
+        setIsPlayingTranslatedStory(false);
+      },
+    });
+    if (controller) {
+      storyAudioControllerRef.current = controller;
+    }
   };
 
-  // Non-destructive Translate Oral Story (preserves formData.story untouched)
+  // Non-destructive Translate Oral Story (preserves formData.story untouched; clears stale/failed output)
   const handleTranslateOralStory = async () => {
     const sourceText = (formData.story || '').trim();
     if (!sourceText) {
@@ -177,8 +262,20 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
       );
       return;
     }
+    const targetIso = normalizeVoiceLangCode(storyTranslateTarget);
+    if (!targetIso) {
+      setStoryTranslateError(
+        language === 'hi'
+          ? `असमर्थित लक्ष्य भाषा: ${storyTranslateTarget}`
+          : `Unsupported target language: ${storyTranslateTarget}`
+      );
+      return;
+    }
+
+    stopStoryAudioPlayback();
     setIsTranslatingStory(true);
     setStoryTranslateError(null);
+    setStoryAudioNotice(null);
     try {
       const res = await fetch('/api/gemini/translate-voice', {
         method: 'POST',
@@ -186,11 +283,21 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
         body: JSON.stringify({
           text: sourceText,
           sourceLang: resolveStoryLocale(formData.voiceStoryLanguage),
-          targetLang: storyTranslateTarget,
+          targetLang: targetIso,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.translatedText) {
+      if (
+        !res.ok ||
+        !data.translated ||
+        !data.translatedText ||
+        !matchesExpectedTargetScript(String(data.translatedText), targetIso)
+      ) {
+        setFormData((prev) => ({
+          ...prev,
+          translatedStory: '',
+          translatedStoryLanguage: undefined,
+        }));
         setStoryTranslateError(
           data.error ||
             (language === 'hi'
@@ -201,10 +308,15 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
       }
       setFormData((prev) => ({
         ...prev,
-        translatedStory: data.translatedText,
-        translatedStoryLanguage: storyTranslateTarget,
+        translatedStory: String(data.translatedText).trim(),
+        translatedStoryLanguage: targetIso,
       }));
     } catch (err: any) {
+      setFormData((prev) => ({
+        ...prev,
+        translatedStory: '',
+        translatedStoryLanguage: undefined,
+      }));
       setStoryTranslateError(
         err?.message || (language === 'hi' ? 'मौखिक कहानी का अनुवाद करने में विफल।' : 'Failed to translate oral story.')
       );
@@ -213,19 +325,118 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
     }
   };
 
-  // Voice Story Dictation (all 7 languages mapped cleanly)
+  const startStoryMediaRecorderFallback = async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setIsRecordingVoiceStory(false);
+      setStoryTranslateError(
+        language === 'hi'
+          ? 'इस ब्राउज़र में वॉइस डिक्टेशन समर्थित नहीं है। कृपया कहानी सीधे टाइप करें।'
+          : 'Voice dictation is not supported in this browser. Please type your story directly.'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      storyMediaStreamRef.current = stream;
+      storyAudioChunksRef.current = [];
+      const mimeCandidate = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+      const recorder = mimeCandidate
+        ? new MediaRecorder(stream, { mimeType: mimeCandidate })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) storyAudioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        setIsRecordingVoiceStory(false);
+        if (storyMediaStreamRef.current) {
+          storyMediaStreamRef.current.getTracks().forEach((track) => track.stop());
+          storyMediaStreamRef.current = null;
+        }
+        const blob = new Blob(storyAudioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        storyAudioChunksRef.current = [];
+        setIsTranscribingStory(true);
+        setStoryTranslateError(null);
+        try {
+          const result = await transcribeRecordedAudioBlob(
+            blob,
+            resolveStoryLocale(formData.voiceStoryLanguage),
+            language
+          );
+          if (result.ok === false) {
+            setStoryTranslateError(result.error);
+            return;
+          }
+          setFormData((prev) => ({
+            ...prev,
+            story: prev.story ? `${prev.story.trim()} ${result.transcript}` : result.transcript,
+          }));
+        } catch (err: any) {
+          setStoryTranslateError(
+            err?.message ||
+              (language === 'hi' ? 'रिकॉर्ड की गई आवाज़ ट्रांसक्राइब नहीं हो सकी।' : 'Failed to transcribe recorded audio.')
+          );
+        } finally {
+          setIsTranscribingStory(false);
+        }
+      };
+
+      storyMediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingVoiceStory(true);
+      setStoryTranslateError(null);
+    } catch (err: any) {
+      setIsRecordingVoiceStory(false);
+      setStoryTranslateError(
+        err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
+          ? language === 'hi'
+            ? 'माइक्रोफ़ोन अनुमति अवरुद्ध है। कृपया ब्राउज़र सेटिंग्स में अनुमति दें।'
+            : 'Microphone permission was denied. Enable mic permissions in your browser.'
+          : language === 'hi'
+          ? 'माइक्रोफ़ोन शुरू नहीं हो सका। कृपया सीधे टाइप करें।'
+          : 'Could not access microphone. Please type directly.'
+      );
+    }
+  };
+
+  // Voice Story Dictation (all 7 languages mapped cleanly with stop & MediaRecorder fallback)
   const handleToggleRecordVoiceStory = () => {
+    if (isRecordingVoiceStory) {
+      if (storyMediaRecorderRef.current && storyMediaRecorderRef.current.state !== 'inactive') {
+        storyMediaRecorderRef.current.stop();
+      } else if (storyRecognitionRef.current) {
+        try {
+          storyRecognitionRef.current.stop();
+        } catch {
+          setIsRecordingVoiceStory(false);
+        }
+      } else {
+        setIsRecordingVoiceStory(false);
+      }
+      return;
+    }
+
+    stopStoryAudioPlayback();
+    setStoryTranslateError(null);
+
     const SpeechRecognition =
       (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
       (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      setErrorMsg('Voice dictation is not supported in this browser.');
-      return;
-    }
-
-    if (isRecordingVoiceStory) {
-      setIsRecordingVoiceStory(false);
+      void startStoryMediaRecorderFallback();
       return;
     }
 
@@ -240,25 +451,52 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
       };
 
       recognition.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
-        setFormData((prev) => ({
-          ...prev,
-          story: prev.story ? `${prev.story} ${transcript}` : transcript,
-        }));
+        const transcript = (event.results?.[0]?.[0]?.transcript || '').trim();
+        if (transcript) {
+          setFormData((prev) => ({
+            ...prev,
+            story: prev.story ? `${prev.story.trim()} ${transcript}` : transcript,
+          }));
+        }
         setIsRecordingVoiceStory(false);
       };
 
-      recognition.onerror = () => {
+      recognition.onerror = (event: any) => {
+        const code = event?.error;
         setIsRecordingVoiceStory(false);
+        if (code === 'not-allowed' || code === 'permission-denied') {
+          setStoryTranslateError(
+            language === 'hi'
+              ? 'माइक्रोफ़ोन अनुमति अवरुद्ध है। कृपया ब्राउज़र सेटिंग्स में अनुमति दें।'
+              : 'Microphone access was blocked. Please enable mic permissions in your browser.'
+          );
+        } else if (code === 'no-speech') {
+          setStoryTranslateError(
+            language === 'hi'
+              ? 'कोई आवाज़ नहीं सुनी गई। कृपया पुनः प्रयास करें।'
+              : 'No speech detected. Please speak clearly and try again.'
+          );
+        } else if (code === 'language-not-supported' || code === 'network' || code === 'service-not-allowed') {
+          storyRecognitionRef.current = null;
+          void startStoryMediaRecorderFallback();
+        } else if (code !== 'aborted') {
+          setStoryTranslateError(
+            language === 'hi'
+              ? `वॉइस डिक्टेशन सूचना: ${code}`
+              : `Voice dictation error: ${code}`
+          );
+        }
       };
 
       recognition.onend = () => {
         setIsRecordingVoiceStory(false);
       };
 
+      storyRecognitionRef.current = recognition;
       recognition.start();
     } catch {
       setIsRecordingVoiceStory(false);
+      void startStoryMediaRecorderFallback();
     }
   };
 
@@ -687,19 +925,28 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   {/* Dictate Button */}
                   <button
                     type="button"
+                    disabled={isTranscribingStory}
                     onClick={handleToggleRecordVoiceStory}
-                    className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer ${
+                    className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
                       isRecordingVoiceStory
                         ? 'bg-red-600 text-white animate-pulse'
                         : 'bg-white border border-[#E6D5C3] text-[#3E2723] hover:bg-[#F5F1EE]'
                     }`}
                   >
-                    <Mic className="w-4 h-4 text-[#8B5E34]" />
+                    {isTranscribingStory ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#8B5E34]" />
+                    ) : (
+                      <Mic className={`w-4 h-4 ${isRecordingVoiceStory ? 'text-white' : 'text-[#8B5E34]'}`} />
+                    )}
                     <span>
-                      {isRecordingVoiceStory
+                      {isTranscribingStory
                         ? language === 'hi'
-                          ? 'सुन रहे हैं... अब बोलें'
-                          : 'Listening... Speak Now'
+                          ? 'टेक्स्ट में बदला जा रहा है...'
+                          : 'Transcribing...'
+                        : isRecordingVoiceStory
+                        ? language === 'hi'
+                          ? 'सुन रहे हैं... रोकने के लिए दबाएं'
+                          : 'Listening... Tap to Stop'
                         : language === 'hi'
                         ? 'आवाज़ से बोलकर लिखें'
                         : 'Dictate with Voice'}
@@ -754,8 +1001,17 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                       value={storyTranslateTarget}
                       onChange={(e) => {
                         const nextLang = e.target.value;
+                        stopStoryAudioPlayback();
                         setStoryTranslateTarget(nextLang);
                         setStoryTranslateError(null);
+                        setStoryAudioNotice(null);
+                        if (formData.translatedStoryLanguage && formData.translatedStoryLanguage !== nextLang) {
+                          setFormData((prev) => ({
+                            ...prev,
+                            translatedStory: '',
+                            translatedStoryLanguage: undefined,
+                          }));
+                        }
                       }}
                       className="px-2.5 py-1 bg-white border border-[#E6D5C3] rounded-lg text-[11px] font-semibold text-[#3E2723]"
                     >
@@ -793,6 +1049,13 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>{storyTranslateError}</span>
+                  </p>
+                )}
+
+                {storyAudioNotice && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{storyAudioNotice}</span>
                   </p>
                 )}
 

@@ -2,6 +2,11 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Product, ArtisanProfile, CustomizationRequest, AuthSession, Order, ProductReview } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { translateCategory } from '../data/translations';
+import {
+  AudioPlaybackController,
+  matchesExpectedTargetScript,
+  playTargetLanguageAudio,
+} from '../lib/voiceUtils';
 import { RequestCustomizationModal } from './RequestCustomizationModal';
 import {
   ShoppingBag,
@@ -108,6 +113,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [translatedStories, setTranslatedStories] = useState<Record<string, string>>({});
   const [isTranslatingStory, setIsTranslatingStory] = useState(false);
   const [storyTranslateError, setStoryTranslateError] = useState<string | null>(null);
+  const [storyAudioNotice, setStoryAudioNotice] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   // Review state
@@ -121,19 +127,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [editComment, setEditComment] = useState<string>('');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const reviewPhotoInputRef = useRef<HTMLInputElement>(null);
+  const audioControllerRef = useRef<AudioPlaybackController | null>(null);
+
+  const stopStoryAudio = () => {
+    if (audioControllerRef.current) {
+      audioControllerRef.current.stop();
+      audioControllerRef.current = null;
+    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsPlayingAudio(false);
+  };
 
   // Close on Escape key
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-        }
+        stopStoryAudio();
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   const productReviews = useMemo(() => {
@@ -256,17 +273,23 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setStoryTranslateError(null);
     try {
       const sourceText = buildEnglishStorySource(product);
+      const targetLocale = getVoiceLangLocale(lang);
       const res = await fetch('/api/gemini/translate-voice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: sourceText,
           sourceLang: 'en-IN',
-          targetLang: getVoiceLangLocale(lang),
+          targetLang: targetLocale,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.translatedText) {
+      if (
+        res.ok &&
+        data.translated &&
+        data.translatedText &&
+        matchesExpectedTargetScript(String(data.translatedText), targetLocale)
+      ) {
         const translated = String(data.translatedText).trim();
         setTranslatedStories((prev) => ({ ...prev, [cacheKey]: translated }));
         return translated;
@@ -306,12 +329,18 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   };
 
   useEffect(() => {
+    stopStoryAudio();
     setVoiceStoryLang(language === 'hi' ? 'hi' : 'en');
     setStoryTranslateError(null);
+    setStoryAudioNotice(null);
   }, [language, product?.id]);
 
   useEffect(() => {
-    if (!isOpen || !product || activeTab !== 'audio') return;
+    if (!isOpen) {
+      stopStoryAudio();
+      return;
+    }
+    if (!product || activeTab !== 'audio') return;
     if (voiceStoryLang === 'en') {
       setStoryTranslateError(null);
       return;
@@ -323,17 +352,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   }, [isOpen, product?.id, activeTab, voiceStoryLang]);
 
   const handleTogglePlayAudio = async () => {
-    if (!('speechSynthesis' in window) || !product) {
-      return;
-    }
+    if (!product) return;
 
     if (isPlayingAudio) {
-      window.speechSynthesis.cancel();
-      setIsPlayingAudio(false);
+      stopStoryAudio();
       return;
     }
 
-    window.speechSynthesis.cancel();
+    stopStoryAudio();
+    setStoryAudioNotice(null);
     let textToSpeak = getCachedOrNativeStoryText(voiceStoryLang);
     if (!textToSpeak) {
       const translated = await fetchTranslatedAudioStory(voiceStoryLang);
@@ -342,26 +369,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }
 
     const targetLocale = getVoiceLangLocale(voiceStoryLang);
-    const voices = window.speechSynthesis.getVoices();
-    const prefix = targetLocale.split('-')[0].toLowerCase();
-    const matchedVoice =
-      voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
-
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = targetLocale;
-    if (matchedVoice) utterance.voice = matchedVoice;
-    utterance.rate = 0.95; // Natural storytelling tempo
-    utterance.onstart = () => setIsPlayingAudio(true);
-    utterance.onend = () => setIsPlayingAudio(false);
-    utterance.onerror = () => setIsPlayingAudio(false);
-    window.speechSynthesis.speak(utterance);
+    const controller = await playTargetLanguageAudio({
+      text: textToSpeak,
+      targetLang: targetLocale,
+      uiLanguage: language,
+      onStart: () => setIsPlayingAudio(true),
+      onEnd: () => {
+        setIsPlayingAudio(false);
+        audioControllerRef.current = null;
+      },
+      onNotice: (msg) => setStoryAudioNotice(msg),
+      onError: (msg) => {
+        setStoryAudioNotice(msg);
+        setIsPlayingAudio(false);
+      },
+    });
+    if (controller) {
+      audioControllerRef.current = controller;
+    }
   };
 
   const handleSafeClose = () => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopStoryAudio();
     onClose();
   };
 
@@ -916,10 +945,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                             key={langItem.code}
                             type="button"
                             onClick={() => {
-                              if (isPlayingAudio) {
-                                window.speechSynthesis.cancel();
-                                setIsPlayingAudio(false);
-                              }
+                              stopStoryAudio();
+                              setStoryAudioNotice(null);
                               setVoiceStoryLang(langItem.code);
                             }}
                             className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
@@ -979,6 +1006,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-[11px] text-red-700 flex items-center gap-2">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>{storyTranslateError}</span>
+                      </div>
+                    )}
+
+                    {storyAudioNotice && (
+                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800 flex items-center gap-2">
+                        <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{storyAudioNotice}</span>
                       </div>
                     )}
 
