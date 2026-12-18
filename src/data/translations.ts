@@ -877,3 +877,138 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     adminSignOut: 'एडमिन से बाहर निकलें',
   },
 };
+
+export const CATEGORY_HI_MAP: Record<string, string> = {
+  All: 'सभी शिल्प',
+  'Textiles & Weaving': 'वस्त्र और बुनाई',
+  'Pottery & Ceramics': 'मिट्टी के बर्तन व सिरेमिक',
+  Jewelry: 'पारंपरिक आभूषण व चांदी',
+  Woodwork: 'काष्ठ कला व नक्काशी',
+  Metalwork: 'धातु व पीतल शिल्प',
+  'Home Decor': 'गृह सज्जा व लिविंग',
+  'Paintings & Art': 'लोक चित्रकला व कला',
+};
+
+export function translateCategory(category: string, language: Language): string {
+  if (language !== 'hi') return category;
+  return CATEGORY_HI_MAP[category] || category;
+}
+
+export const ORDER_STATUS_HI_MAP: Record<string, string> = {
+  'Availability Check Pending': 'उपलब्धता जांच लंबित',
+  Confirmed: 'पुष्ट (Confirmed)',
+  'Production Confirmed': 'निर्माण पुष्ट',
+  'Artisan Confirmation Required': 'कारीगर पुष्टि आवश्यक',
+  'Availability Issue': 'स्टॉक उपलब्धता समस्या',
+  'Payment Pending': 'भुगतान लंबित',
+  Preparing: 'तैयारी जारी',
+  'Ready for Dispatch': 'प्रेषण के लिए तैयार',
+  Shipped: 'रवाना किया गया',
+  'Order Placed': 'ऑर्डर दर्ज हुआ',
+  'Accepted by Artisan': 'कारीगर द्वारा स्वीकृत',
+  'Packed & Dispatched': 'पैक व रवाना हुआ',
+  'In Transit': 'रास्ते में है',
+  'Out for Delivery': 'डिलीवरी के लिए निकला',
+  Delivered: 'डिलीवर हो गया',
+  Cancelled: 'रद्द किया गया',
+  'Return Requested': 'वापसी अनुरोधित',
+  'Return In Transit': 'वापसी रास्ते में',
+  'Returned & Refunded': 'वापस व रिफंड पूर्ण',
+  'Exchange Requested': 'एक्सचेंज अनुरोधित',
+  'Exchange In Progress': 'एक्सचेंज प्रगति पर',
+  Exchanged: 'एक्सचेंज पूर्ण',
+};
+
+export function translateOrderStatus(status: string, language: Language): string {
+  if (language !== 'hi') return status;
+  return ORDER_STATUS_HI_MAP[status] || status;
+}
+
+export const PAYMENT_STATUS_HI_MAP: Record<string, string> = {
+  Pending: 'लंबित',
+  'Pending Verification': 'सत्यापन लंबित',
+  'Pending (On Delivery)': 'डिलीवरी पर देय',
+  'Under Review': 'समीक्षाधीन',
+  Successful: 'सफल',
+  Failed: 'विफल',
+  Cancelled: 'रद्द',
+  Refunded: 'रिफंड पूर्ण',
+};
+
+export function translatePaymentStatus(status: string | undefined, language: Language): string {
+  if (!status) return language === 'hi' ? 'अज्ञात' : 'Unknown';
+  if (language !== 'hi') return status;
+  return PAYMENT_STATUS_HI_MAP[status] || status;
+}
+
+export const PAYMENT_METHOD_HI_MAP: Record<string, string> = {
+  UPI_QR: 'सीधा UPI QR',
+  RAZORPAY: 'रेज़रपे गेटवे',
+  COD: 'कैश ऑन डिलीवरी',
+};
+
+export function translatePaymentMethod(method: string | undefined, language: Language): string {
+  if (!method) return language === 'hi' ? 'अन्य' : 'Other';
+  if (language !== 'hi') return method;
+  return PAYMENT_METHOD_HI_MAP[method] || method;
+}
+
+export const AVAILABILITY_STATUS_HI_MAP: Record<string, string> = {
+  available: 'तत्काल उपलब्ध',
+  made_to_order_capacity_available: 'ऑर्डर पर निर्मित (क्षमता उपलब्ध)',
+  artisan_confirmation_required: 'कारीगर पुष्टि आवश्यक',
+  unavailable: 'अनुपलब्ध',
+};
+
+export function translateAvailabilityStatus(status: string | undefined, language: Language): string {
+  if (!status) return '';
+  if (language !== 'hi') return status;
+  return AVAILABILITY_STATUS_HI_MAP[status] || status;
+}
+
+export const COURIER_HI_MAP: Record<string, string> = {
+  'India Post': 'भारतीय डाक (India Post)',
+  Delhivery: 'डेल्हीवरी (Delhivery)',
+  BlueDart: 'ब्लू डार्ट (BlueDart)',
+  DTDC: 'डीटीडीसी (DTDC)',
+  'Artisan Self-Delivery': 'कारीगर स्वयं डिलीवरी',
+};
+
+export function translateCourierPartner(partner: string | undefined, language: Language): string {
+  if (!partner) return language === 'hi' ? 'मानक कूरियर' : 'Standard Courier';
+  if (language !== 'hi') return partner;
+  return COURIER_HI_MAP[partner] || partner;
+}
+
+export function translatePriority(priority: string | undefined, language: Language): string {
+  if (!priority) return '';
+  if (language !== 'hi') return priority;
+  if (priority === 'Urgent') return 'अति आवश्यक';
+  if (priority === 'High') return 'उच्च प्राथमिकता';
+  if (priority === 'Normal') return 'सामान्य';
+  return priority;
+}
+
+export function translateDelayRisk(risk: string | undefined, language: Language): string {
+  if (!risk) return '';
+  if (language !== 'hi') return risk;
+  if (risk === 'Low') return 'कम जोखिम';
+  if (risk === 'Medium') return 'मध्यम जोखिम';
+  if (risk === 'High') return 'उच्च जोखिम';
+  return risk;
+}
+
+export function translateRefundStatus(status: string | undefined, language: Language): string {
+  if (!status) return language === 'hi' ? 'रिफंड लंबित' : 'Refund Pending';
+  if (language !== 'hi') return status;
+  const map: Record<string, string> = {
+    'Not Applicable': 'रिफंड लागू नहीं',
+    'Refund Pending': 'रिफंड लंबित',
+    Initiated: 'रिफंड प्रारंभ',
+    Processing: 'प्रक्रियाधीन',
+    Refunded: 'रिफंड पूर्ण',
+    Completed: 'पूर्ण',
+  };
+  return map[status] || status;
+}
+

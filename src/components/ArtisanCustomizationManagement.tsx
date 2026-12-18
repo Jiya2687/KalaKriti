@@ -210,7 +210,7 @@ export const ArtisanCustomizationManagement: React.FC<ArtisanCustomizationManage
               onClick={handleManualRefresh}
               disabled={isRefreshing}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl transition-all shadow-xs disabled:opacity-50"
-              title="Refresh requests"
+              title={language === 'hi' ? 'अनुरोध ताज़ा करें' : 'Refresh requests'}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span>{isRefreshing ? (language === 'hi' ? 'ताज़ा हो रहा है...' : 'Refreshing...') : (language === 'hi' ? 'ताज़ा करें' : 'Refresh')}</span>
@@ -257,7 +257,9 @@ export const ArtisanCustomizationManagement: React.FC<ArtisanCustomizationManage
                     <p className="text-[11px] text-[#8C7355]">
                       {language === 'hi' ? 'मूल मूल्य:' : 'Original Base Price:'}{' '}
                       <span className="font-bold text-[#8B5E34]">₹{req.productPrice.toLocaleString('en-IN')}</span> ·{' '}
-                      <span className="font-mono text-[10px]">{new Date(req.createdAt).toLocaleDateString()}</span>
+                      <span className="font-mono text-[10px]">
+                        {new Date(req.createdAt).toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -307,14 +309,18 @@ export const ArtisanCustomizationManagement: React.FC<ArtisanCustomizationManage
                   <span className="text-[10px] uppercase font-bold text-[#8C7355] flex items-center gap-1">
                     <Layers className="w-3 h-3 text-[#8B5E34]" /> {t.customDesignLabel}
                   </span>
-                  <p className="font-bold text-[#3E2723] truncate">{req.printDesign || 'Standard'}</p>
+                  <p className="font-bold text-[#3E2723] truncate">
+                    {req.printDesign || (language === 'hi' ? 'मानक' : 'Standard')}
+                  </p>
                 </div>
 
                 <div className="p-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] space-y-1">
                   <span className="text-[10px] uppercase font-bold text-[#8C7355] flex items-center gap-1">
                     <Shapes className="w-3 h-3 text-[#8B5E34]" /> {t.customShapeLabel}
                   </span>
-                  <p className="font-bold text-[#3E2723] truncate">{req.shape || 'Standard'}</p>
+                  <p className="font-bold text-[#3E2723] truncate">
+                    {req.shape || (language === 'hi' ? 'मानक' : 'Standard')}
+                  </p>
                 </div>
 
                 <div className="p-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] space-y-1">
@@ -352,16 +358,22 @@ export const ArtisanCustomizationManagement: React.FC<ArtisanCustomizationManage
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[9px] font-bold transition-opacity">
-                          View
+                          {language === 'hi' ? 'देखें' : 'View'}
                         </div>
                       </button>
                       <div className="text-[11px] text-[#6D5843]">
-                        <p className="font-medium text-[#3E2723]">Provided by customer</p>
-                        <p className="text-[10px] text-[#8C7355]">Click to zoom</p>
+                        <p className="font-medium text-[#3E2723]">
+                          {language === 'hi' ? 'ग्राहक द्वारा संलग्न' : 'Provided by customer'}
+                        </p>
+                        <p className="text-[10px] text-[#8C7355]">
+                          {language === 'hi' ? 'बड़ा देखने के लिए क्लिक करें' : 'Click to zoom'}
+                        </p>
                       </div>
                     </div>
                   ) : (
-                    <p className="text-[#8C7355] text-[11px] italic pt-1">No reference image attached</p>
+                    <p className="text-[#8C7355] text-[11px] italic pt-1">
+                      {language === 'hi' ? 'कोई संदर्भ छवि संलग्न नहीं' : 'No reference image attached'}
+                    </p>
                   )}
                 </div>
 

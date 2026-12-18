@@ -38,9 +38,17 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { AskKalaKritiAiModal } from './components/AskKalaKritiAiModal';
 import { KalaKritiLogo } from './components/KalaKritiLogo';
 import { KalaKritiLoginView } from './components/KalaKritiLoginView';
+import { useLanguage } from './context/LanguageContext';
+import {
+  translateOrderStatus,
+  translatePaymentStatus,
+  translateCourierPartner,
+  translateRefundStatus,
+} from './data/translations';
 import { Sparkles, Bot, ShoppingBag, Truck, Heart, ArrowUp, ShieldAlert } from 'lucide-react';
 
 export default function App() {
+  const { language } = useLanguage();
   useEffect(() => {
   const testSupabase = async () => {
     const { data, error } = await supabase
@@ -433,7 +441,11 @@ export default function App() {
     if (session.role === 'artisan') {
       setCurrentRole('artisan');
       setActiveView('artisan-dashboard');
-      showToast('✓ Welcome back, Radhaben! Signed in to Artisan Workshop.');
+      showToast(
+        language === 'hi'
+          ? '✓ पुनः स्वागत है, राधाबेन! कारीगर कार्यशाला में लॉगिन सफल।'
+          : '✓ Welcome back, Radhaben! Signed in to Artisan Workshop.'
+      );
     } else if (session.role === 'customer') {
       if (!session.customerType) {
         setCurrentRole('customer');
@@ -441,11 +453,19 @@ export default function App() {
       } else if (session.customerType === 'b2b') {
         setCurrentRole('b2b');
         setActiveView('b2b');
-        showToast(`✓ Welcome back, ${session.userName}! Signed in to B2B Wholesale.`);
+        showToast(
+          language === 'hi'
+            ? `✓ पुनः स्वागत है, ${session.userName}! B2B थोक पोर्टल में लॉगिन सफल।`
+            : `✓ Welcome back, ${session.userName}! Signed in to B2B Wholesale.`
+        );
       } else {
         setCurrentRole('customer');
         setActiveView('home');
-        showToast(`✓ Welcome back, ${session.userName}! Enjoy handcrafted shopping.`);
+        showToast(
+          language === 'hi'
+            ? `✓ पुनः स्वागत है, ${session.userName}! हस्तशिल्प खरीदारी का आनंद लें।`
+            : `✓ Welcome back, ${session.userName}! Enjoy handcrafted shopping.`
+        );
       }
     }
   };
@@ -456,7 +476,7 @@ export default function App() {
     setAuthSession(null);
     setCurrentRole('customer');
     setActiveView('login');
-    showToast('✓ Logged out successfully.');
+    showToast(language === 'hi' ? '✓ सफलतापूर्वक लॉग आउट हो गया।' : '✓ Logged out successfully.');
   };
 
   // Customer Type Switcher (Only for customers)
@@ -472,11 +492,17 @@ export default function App() {
     if (newType === 'b2b') {
       setCurrentRole('b2b');
       setActiveView('b2b');
-      showToast('✓ Switched to B2B Wholesale Portal.');
+      showToast(
+        language === 'hi' ? '✓ B2B थोक पोर्टल पर स्विच किया गया।' : '✓ Switched to B2B Wholesale Portal.'
+      );
     } else {
       setCurrentRole('customer');
       setActiveView('home');
-      showToast('✓ Switched to Personal Shopping Marketplace.');
+      showToast(
+        language === 'hi'
+          ? '✓ व्यक्तिगत शॉपिंग मार्केटप्लेस पर स्विच किया गया।'
+          : '✓ Switched to Personal Shopping Marketplace.'
+      );
     }
   };
 
@@ -485,7 +511,11 @@ export default function App() {
     // 1. Not Authenticated
     if (!authSession || !authSession.isAuthenticated) {
       if (requestedView !== 'login' && requestedView !== 'customer-type-select') {
-        showToast('⚠️ Please sign in to access KalaKriti.');
+        showToast(
+          language === 'hi'
+            ? '⚠️ कलाकृति का उपयोग करने के लिए कृपया साइन इन करें।'
+            : '⚠️ Please sign in to access KalaKriti.'
+        );
         setActiveView('login');
         return;
       }
@@ -500,7 +530,11 @@ export default function App() {
         return;
       }
       // Strictly prevent artisan from accessing customer shop, b2b, or admin
-      showToast('⚠️ Access restricted: Artisans can only access the Artisan Workshop.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ प्रवेश सीमित: कारीगर केवल कारीगर कार्यशाला का उपयोग कर सकते हैं।'
+          : '⚠️ Access restricted: Artisans can only access the Artisan Workshop.'
+      );
       setActiveView('artisan-dashboard');
       return;
     }
@@ -509,7 +543,11 @@ export default function App() {
     if (authSession.role === 'customer') {
       // Strictly prevent customer from accessing artisan dashboard or admin
       if (requestedView === 'artisan-dashboard' || requestedView === 'admin') {
-        showToast('⚠️ Access restricted: Customer accounts cannot access the Artisan portal.');
+        showToast(
+          language === 'hi'
+            ? '⚠️ प्रवेश सीमित: ग्राहक खाते कारीगर पोर्टल का उपयोग नहीं कर सकते।'
+            : '⚠️ Access restricted: Customer accounts cannot access the Artisan portal.'
+        );
         setActiveView(authSession.customerType === 'b2b' ? 'b2b' : 'home');
         return;
       }
@@ -523,7 +561,11 @@ export default function App() {
         if (requestedView === 'b2b' || requestedView === 'catalog') {
           setActiveView(requestedView);
         } else {
-          showToast('Notice: Active as B2B Buyer. Switch customer profile for retail shopping.');
+          showToast(
+            language === 'hi'
+              ? 'सूचना: B2B खरीदार सक्रिय। खुदरा खरीदारी के लिए ग्राहक प्रोफ़ाइल बदलें।'
+              : 'Notice: Active as B2B Buyer. Switch customer profile for retail shopping.'
+          );
           setActiveView('b2b');
         }
         return;
@@ -581,7 +623,11 @@ export default function App() {
       if (isSupabaseConfigured && uid !== 'guest') {
         supabase.from('wishlists').delete().eq('user_id', uid).eq('product_id', product.id).then(() => undefined, () => undefined);
       }
-      showToast(`Removed "${product.name.slice(0, 22)}..." from Wishlist.`);
+      showToast(
+        language === 'hi'
+          ? `"${product.name.slice(0, 22)}..." को विशलिस्ट से हटाया गया।`
+          : `Removed "${product.name.slice(0, 22)}..." from Wishlist.`
+      );
     } else {
       setWishlistIds((prev) => (prev.includes(product.id) ? prev : [product.id, ...prev]));
       trackActivity({
@@ -596,7 +642,11 @@ export default function App() {
           .upsert({ user_id: uid, product_id: product.id, created_at: new Date().toISOString() })
           .then(() => undefined, () => undefined);
       }
-      showToast(`❤️ Saved "${product.name.slice(0, 22)}..." to Wishlist!`);
+      showToast(
+        language === 'hi'
+          ? `❤️ "${product.name.slice(0, 22)}..." विशलिस्ट में सहेजा गया!`
+          : `❤️ Saved "${product.name.slice(0, 22)}..." to Wishlist!`
+      );
     }
   };
 
@@ -609,7 +659,11 @@ export default function App() {
       if (prev.some((s) => s.product.id === productId)) return prev;
       return [target, ...prev];
     });
-    showToast(`Saved "${target.product.name.slice(0, 22)}..." for later.`);
+    showToast(
+      language === 'hi'
+        ? `"${target.product.name.slice(0, 22)}..." को बाद के लिए सहेजा गया।`
+        : `Saved "${target.product.name.slice(0, 22)}..." for later.`
+    );
   };
 
   const handleMoveToCart = (productId: string) => {
@@ -625,7 +679,11 @@ export default function App() {
       }
       return [...prev, target];
     });
-    showToast(`Moved "${target.product.name.slice(0, 22)}..." back to bag.`);
+    showToast(
+      language === 'hi'
+        ? `"${target.product.name.slice(0, 22)}..." वापस झोले में जोड़ा गया।`
+        : `Moved "${target.product.name.slice(0, 22)}..." back to bag.`
+    );
   };
 
   const handleRemoveSaved = (productId: string) => {
@@ -638,7 +696,9 @@ export default function App() {
   ) => {
     const uid = authSession?.userId;
     if (!uid) {
-      throw new Error('Please sign in to submit a review.');
+      throw new Error(
+        language === 'hi' ? 'समीक्षा सबमिट करने के लिए कृपया साइन इन करें।' : 'Please sign in to submit a review.'
+      );
     }
     const deliveredOrder = orders.find(
       (o) =>
@@ -648,7 +708,11 @@ export default function App() {
         o.items.some((i) => i.productId === reviewData.productId)
     );
     if (!deliveredOrder) {
-      throw new Error('Only verified customers with a Delivered order can review this product.');
+      throw new Error(
+        language === 'hi'
+          ? 'केवल डिलीवर हो चुके ऑर्डर वाले सत्यापित ग्राहक ही इस उत्पाद की समीक्षा कर सकते हैं।'
+          : 'Only verified customers with a Delivered order can review this product.'
+      );
     }
     const duplicate = reviews.some(
       (r) =>
@@ -657,7 +721,11 @@ export default function App() {
         r.customerId === uid
     );
     if (duplicate) {
-      throw new Error('Duplicate review prevented: you have already reviewed this purchase.');
+      throw new Error(
+        language === 'hi'
+          ? 'डुप्लीकेट समीक्षा रोकी गई: आप इस खरीदारी की समीक्षा पहले ही कर चुके हैं।'
+          : 'Duplicate review prevented: you have already reviewed this purchase.'
+      );
     }
 
     const newReview: ProductReview = {
@@ -686,7 +754,11 @@ export default function App() {
         .then(() => undefined, () => undefined);
     }
 
-    showToast('★ Thank you! Your Verified Purchase review has been published.');
+    showToast(
+      language === 'hi'
+        ? '★ धन्यवाद! आपकी सत्यापित खरीदारी समीक्षा प्रकाशित हो गई है।'
+        : '★ Thank you! Your Verified Purchase review has been published.'
+    );
   };
 
   const handleEditReview = (
@@ -698,7 +770,11 @@ export default function App() {
     const uid = authSession?.userId;
     const target = reviews.find((r) => r.id === reviewId);
     if (!target || !uid || target.customerId !== uid) {
-      showToast('⚠️ Unauthorized: you can only edit your own review.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ अनधिकृत: आप केवल अपनी समीक्षा ही संपादित कर सकते हैं।'
+          : '⚠️ Unauthorized: you can only edit your own review.'
+      );
       return;
     }
     setReviews((prev) =>
@@ -708,23 +784,31 @@ export default function App() {
           : r
       )
     );
-    showToast('✓ Review updated.');
+    showToast(language === 'hi' ? '✓ समीक्षा अपडेट हो गई।' : '✓ Review updated.');
   };
 
   const handleDeleteReview = (reviewId: string) => {
     const uid = authSession?.userId;
     const target = reviews.find((r) => r.id === reviewId);
     if (!target || !uid || target.customerId !== uid) {
-      showToast('⚠️ Unauthorized: you can only delete your own review.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ अनधिकृत: आप केवल अपनी समीक्षा ही हटा सकते हैं।'
+          : '⚠️ Unauthorized: you can only delete your own review.'
+      );
       return;
     }
     setReviews((prev) => prev.filter((r) => r.id !== reviewId));
-    showToast('Review deleted.');
+    showToast(language === 'hi' ? 'समीक्षा हटा दी गई।' : 'Review deleted.');
   };
 
   const handleArtisanReplyReview = (reviewId: string, replyText: string) => {
     if (authSession?.role !== 'artisan') {
-      showToast('⚠️ Only the product artisan can reply to reviews.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ केवल उत्पाद के कारीगर ही समीक्षाओं का उत्तर दे सकते हैं।'
+          : '⚠️ Only the product artisan can reply to reviews.'
+      );
       return;
     }
     const target = reviews.find((r) => r.id === reviewId);
@@ -733,7 +817,11 @@ export default function App() {
       !prod ||
       (prod.artisanId !== artisanProfile.id && prod.artisanName !== artisanProfile.name)
     ) {
-      showToast('⚠️ You can only respond to reviews on your own products.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ आप केवल अपने स्वयं के उत्पादों की समीक्षाओं का उत्तर दे सकते हैं।'
+          : '⚠️ You can only respond to reviews on your own products.'
+      );
       return;
     }
     setReviews((prev) =>
@@ -743,7 +831,7 @@ export default function App() {
           : r
       )
     );
-    showToast('✓ Artisan response posted.');
+    showToast(language === 'hi' ? '✓ कारीगर उत्तर पोस्ट किया गया।' : '✓ Artisan response posted.');
   };
 
   // Cart Operations
@@ -755,7 +843,11 @@ export default function App() {
       currentRole === 'artisan' &&
       (product.artisanId === artisanProfile.id || product.artisanName === artisanProfile.name)
     ) {
-      showToast('⚠️ You cannot purchase your own product listing.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ आप अपने स्वयं के उत्पाद को नहीं खरीद सकते।'
+          : '⚠️ You cannot purchase your own product listing.'
+      );
       return;
     }
 
@@ -774,7 +866,11 @@ export default function App() {
       category: product.category,
       price: product.price,
     });
-    showToast(`🛍️ Added "${product.name.slice(0, 25)}..." to bag`);
+    showToast(
+      language === 'hi'
+        ? `🛍️ "${product.name.slice(0, 25)}..." झोले में जोड़ा गया`
+        : `🛍️ Added "${product.name.slice(0, 25)}..." to bag`
+    );
   };
 
   const handleUpdateCartQty = (productId: string, newQty: number) => {
@@ -797,7 +893,11 @@ export default function App() {
       currentRole === 'artisan' &&
       (product.artisanId === artisanProfile.id || product.artisanName === artisanProfile.name)
     ) {
-      showToast('⚠️ You cannot purchase your own product listing.');
+      showToast(
+        language === 'hi'
+          ? '⚠️ आप अपने स्वयं के उत्पाद को नहीं खरीद सकते।'
+          : '⚠️ You cannot purchase your own product listing.'
+      );
       return;
     }
 
@@ -843,38 +943,71 @@ export default function App() {
     }
 
     const displayOrderRef = normalized.orderCode || normalized.trackingId;
-    const prepInfo = normalized.expectedPrepText ? ` Est. prep: ${normalized.expectedPrepText}.` : '';
-    const etaInfo = normalized.estimatedDelivery ? ` Est. delivery: ${normalized.estimatedDelivery}.` : '';
+    const isHi = language === 'hi';
+    const courierLabel = translateCourierPartner(normalized.courierPartner, language);
+    const paymentStatusLabel = translatePaymentStatus(normalized.paymentStatus, language);
+    const prepInfo = normalized.expectedPrepText
+      ? isHi
+        ? ` अनुमानित तैयारी: ${normalized.expectedPrepText}.`
+        : ` Est. prep: ${normalized.expectedPrepText}.`
+      : '';
+    const etaInfo = normalized.estimatedDelivery
+      ? isHi
+        ? ` अनुमानित डिलीवरी: ${normalized.estimatedDelivery}.`
+        : ` Est. delivery: ${normalized.estimatedDelivery}.`
+      : '';
     const courierInfo =
       normalized.courierPartner && normalized.courierPartner !== 'Pending Availability Resolution'
-        ? ` Courier: ${normalized.courierPartner} (Tracking: ${normalized.trackingId}).`
+        ? isHi
+          ? ` कूरियर: ${courierLabel} (ट्रैकिंग: ${normalized.trackingId}).`
+          : ` Courier: ${courierLabel} (Tracking: ${normalized.trackingId}).`
         : '';
 
-    let buyerTitle = 'Order Placed!';
-    let buyerMsg = `Your order ${displayOrderRef} for ₹${normalized.totalAmount.toLocaleString('en-IN')} (${normalized.paymentStatus}) has been created.${prepInfo}${etaInfo}`;
-    let sellerTitle = '🎉 New Customer Order Received!';
-    let sellerMsg = `Order ${displayOrderRef}: ${normalized.shippingDetails.fullName} from ${normalized.shippingDetails.city} ordered from your collection (${normalized.paymentStatus}).`;
+    let buyerTitle = isHi ? 'ऑर्डर दर्ज हुआ!' : 'Order Placed!';
+    let buyerMsg = isHi
+      ? `आपका ऑर्डर ${displayOrderRef} ₹${normalized.totalAmount.toLocaleString('en-IN')} (${paymentStatusLabel}) सफलतापूर्वक दर्ज हो गया है।${prepInfo}${etaInfo}`
+      : `Your order ${displayOrderRef} for ₹${normalized.totalAmount.toLocaleString('en-IN')} (${normalized.paymentStatus}) has been created.${prepInfo}${etaInfo}`;
+    let sellerTitle = isHi ? '🎉 नया ग्राहक ऑर्डर प्राप्त हुआ!' : '🎉 New Customer Order Received!';
+    let sellerMsg = isHi
+      ? `ऑर्डर ${displayOrderRef}: ${normalized.shippingDetails.city} से ${normalized.shippingDetails.fullName} ने आपके संग्रह से ऑर्डर किया (${paymentStatusLabel})।`
+      : `Order ${displayOrderRef}: ${normalized.shippingDetails.fullName} from ${normalized.shippingDetails.city} ordered from your collection (${normalized.paymentStatus}).`;
 
     if (normalized.status === 'Confirmed') {
-      buyerTitle = '✨ Order Confirmed & Stock Reserved!';
-      buyerMsg = `Your order ${displayOrderRef} was automatically confirmed after inventory verification.${prepInfo}${courierInfo}${etaInfo}`;
-      sellerTitle = '✨ AI Auto-Accepted Order Reserved!';
-      sellerMsg = `Order ${displayOrderRef} from ${normalized.shippingDetails.fullName} (${normalized.shippingDetails.city}) passed stock verification and was automatically confirmed.${prepInfo}${courierInfo}`;
+      buyerTitle = isHi ? '✨ ऑर्डर पुष्ट व स्टॉक आरक्षित!' : '✨ Order Confirmed & Stock Reserved!';
+      buyerMsg = isHi
+        ? `स्टॉक सत्यापन के बाद आपका ऑर्डर ${displayOrderRef} स्वतः पुष्ट हो गया है।${prepInfo}${courierInfo}${etaInfo}`
+        : `Your order ${displayOrderRef} was automatically confirmed after inventory verification.${prepInfo}${courierInfo}${etaInfo}`;
+      sellerTitle = isHi ? '✨ AI स्वतः स्वीकृत ऑर्डर आरक्षित!' : '✨ AI Auto-Accepted Order Reserved!';
+      sellerMsg = isHi
+        ? `${normalized.shippingDetails.fullName} (${normalized.shippingDetails.city}) का ऑर्डर ${displayOrderRef} स्टॉक जांच में सफल रहा और स्वतः पुष्ट हो गया।${prepInfo}${courierInfo}`
+        : `Order ${displayOrderRef} from ${normalized.shippingDetails.fullName} (${normalized.shippingDetails.city}) passed stock verification and was automatically confirmed.${prepInfo}${courierInfo}`;
     } else if (normalized.status === 'Production Confirmed') {
-      buyerTitle = '🎨 Made-to-Order Production Confirmed!';
-      buyerMsg = `Artisan capacity verified for ${displayOrderRef}. Crafting has started.${prepInfo}${courierInfo}${etaInfo}`;
-      sellerTitle = '🎨 Made-to-Order Production Confirmed!';
-      sellerMsg = `Order ${displayOrderRef} was auto-confirmed within your production capacity.${prepInfo}${courierInfo}`;
+      buyerTitle = isHi ? '🎨 ऑर्डर-पर-निर्माण पुष्ट हुआ!' : '🎨 Made-to-Order Production Confirmed!';
+      buyerMsg = isHi
+        ? `${displayOrderRef} के लिए कारीगर क्षमता सत्यापित हो गई है और निर्माण शुरू हो गया है।${prepInfo}${courierInfo}${etaInfo}`
+        : `Artisan capacity verified for ${displayOrderRef}. Crafting has started.${prepInfo}${courierInfo}${etaInfo}`;
+      sellerTitle = isHi ? '🎨 ऑर्डर-पर-निर्माण पुष्ट!' : '🎨 Made-to-Order Production Confirmed!';
+      sellerMsg = isHi
+        ? `ऑर्डर ${displayOrderRef} आपकी उत्पादन क्षमता के भीतर स्वतः पुष्ट हो गया।${prepInfo}${courierInfo}`
+        : `Order ${displayOrderRef} was auto-confirmed within your production capacity.${prepInfo}${courierInfo}`;
     } else if (normalized.status === 'Artisan Confirmation Required') {
-      buyerTitle = '⏳ Order Awaiting Artisan Confirmation';
-      buyerMsg = `Order ${displayOrderRef} is queued for artisan confirmation due to current workshop schedule or capacity.`;
-      sellerTitle = '⚠️ Confirmation Required for New Order';
-      sellerMsg = `Order ${displayOrderRef} requires your manual confirmation before preparation can begin.`;
+      buyerTitle = isHi ? '⏳ कारीगर की पुष्टि की प्रतीक्षा' : '⏳ Order Awaiting Artisan Confirmation';
+      buyerMsg = isHi
+        ? `वर्तमान कार्यशाला क्षमता के कारण ऑर्डर ${displayOrderRef} कारीगर की पुष्टि के लिए कतारबद्ध है।`
+        : `Order ${displayOrderRef} is queued for artisan confirmation due to current workshop schedule or capacity.`;
+      sellerTitle = isHi ? '⚠️ नए ऑर्डर के लिए पुष्टि आवश्यक' : '⚠️ Confirmation Required for New Order';
+      sellerMsg = isHi
+        ? `तैयारी शुरू करने से पहले ऑर्डर ${displayOrderRef} के लिए आपकी मैनुअल पुष्टि आवश्यक है।`
+        : `Order ${displayOrderRef} requires your manual confirmation before preparation can begin.`;
     } else if (normalized.status === 'Availability Issue') {
-      buyerTitle = '⚠️ Availability Issue on Order';
-      buyerMsg = `Order ${displayOrderRef} could not be auto-confirmed because one or more items lack available inventory.`;
-      sellerTitle = '⚠️ Low Stock Blocked Order';
-      sellerMsg = `Order ${displayOrderRef} encountered an availability issue due to insufficient inventory.`;
+      buyerTitle = isHi ? '⚠️ ऑर्डर में उपलब्धता समस्या' : '⚠️ Availability Issue on Order';
+      buyerMsg = isHi
+        ? `पर्याप्त स्टॉक न होने के कारण ऑर्डर ${displayOrderRef} स्वतः पुष्ट नहीं हो सका।`
+        : `Order ${displayOrderRef} could not be auto-confirmed because one or more items lack available inventory.`;
+      sellerTitle = isHi ? '⚠️ कम स्टॉक के कारण ऑर्डर रुका' : '⚠️ Low Stock Blocked Order';
+      sellerMsg = isHi
+        ? `अपर्याप्त स्टॉक के कारण ऑर्डर ${displayOrderRef} में उपलब्धता समस्या आई।`
+        : `Order ${displayOrderRef} encountered an availability issue due to insufficient inventory.`;
     }
 
     // 1. Notification to the Buyer (Customer)
@@ -905,7 +1038,9 @@ export default function App() {
     }));
 
     setNotifications((prev) => [buyerNotification, ...sellerNotifications, ...prev]);
-    showToast(`✨ Order ${displayOrderRef}: ${normalized.status}`);
+    showToast(
+      `✨ ${isHi ? 'ऑर्डर' : 'Order'} ${displayOrderRef}: ${translateOrderStatus(normalized.status, language)}`
+    );
   };
 
   // Customer Cancel Order Handler (Refund initiated ONLY if verified payment was Successful)
@@ -953,17 +1088,22 @@ export default function App() {
           trackingTimeline: [
             ...(o.trackingTimeline || []),
             {
-              date: new Date().toLocaleDateString('en-IN', {
+              date: new Date().toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
                 day: 'numeric',
                 month: 'short',
                 hour: '2-digit',
                 minute: '2-digit',
               }),
-              location: `${o.shippingDetails.city} Hub`,
-              title: 'Order Cancelled',
-              description: `Cancelled by customer. Reason: ${reason}. ${
-                paid ? 'Refund queued for verification.' : 'No online settlement refund required.'
-              }`,
+              location: `${o.shippingDetails.city} ${language === 'hi' ? 'केंद्र' : 'Hub'}`,
+              title: language === 'hi' ? 'ऑर्डर रद्द किया गया' : 'Order Cancelled',
+              description:
+                language === 'hi'
+                  ? `ग्राहक द्वारा रद्द। कारण: ${reason}। ${
+                      paid ? 'सत्यापित भुगतान रिफंड कतार में जोड़ा गया।' : 'ऑनलाइन रिफंड की आवश्यकता नहीं।'
+                    }`
+                  : `Cancelled by customer. Reason: ${reason}. ${
+                      paid ? 'Refund queued for verification.' : 'No online settlement refund required.'
+                    }`,
               completed: true,
               current: true,
             },
@@ -978,8 +1118,11 @@ export default function App() {
         id: 'notif_artisan_cancel_' + Date.now(),
         recipientRole: 'artisan',
         recipientId: artisanProfile.id,
-        title: '⚠️ Order Cancelled by Customer',
-        message: `Order ${displayRef} was cancelled by ${targetOrder.shippingDetails.fullName}. Reason: ${reason}. Do not dispatch.`,
+        title: language === 'hi' ? '⚠️ ग्राहक द्वारा ऑर्डर रद्द' : '⚠️ Order Cancelled by Customer',
+        message:
+          language === 'hi'
+            ? `ऑर्डर ${displayRef} को ${targetOrder.shippingDetails.fullName} द्वारा रद्द कर दिया गया। कारण: ${reason}। कृपया पार्सल न भेजें।`
+            : `Order ${displayRef} was cancelled by ${targetOrder.shippingDetails.fullName}. Reason: ${reason}. Do not dispatch.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now(),
@@ -990,9 +1133,19 @@ export default function App() {
         id: 'notif_buyer_cancel_' + Date.now(),
         recipientRole: 'customer',
         recipientId: targetOrder.customerId,
-        title: isVerifiedPaid ? '✓ Order Cancelled & Refund Pending' : '✓ Order Cancelled',
+        title: isVerifiedPaid
+          ? language === 'hi'
+            ? '✓ ऑर्डर रद्द एवं रिफंड लंबित'
+            : '✓ Order Cancelled & Refund Pending'
+          : language === 'hi'
+          ? '✓ ऑर्डर रद्द किया गया'
+          : '✓ Order Cancelled',
         message: isVerifiedPaid
-          ? `Order ${displayRef} cancelled. Verified payment refund of ₹${targetOrder.totalAmount.toLocaleString('en-IN')} is now Pending.`
+          ? language === 'hi'
+            ? `ऑर्डर ${displayRef} रद्द हो गया। ₹${targetOrder.totalAmount.toLocaleString('en-IN')} का सत्यापित भुगतान रिफंड अब लंबित है।`
+            : `Order ${displayRef} cancelled. Verified payment refund of ₹${targetOrder.totalAmount.toLocaleString('en-IN')} is now Pending.`
+          : language === 'hi'
+          ? `ऑर्डर ${displayRef} रद्द कर दिया गया है। कोई सत्यापित भुगतान न होने के कारण रिफंड की आवश्यकता नहीं है।`
           : `Order ${displayRef} has been cancelled. No refund required because no verified payment was settled.`,
         type: 'order_received',
         orderId: targetOrder.id,
@@ -1004,7 +1157,11 @@ export default function App() {
     }
     showToast(
       isVerifiedPaid
-        ? '✓ Order cancelled. Verified payment refund is now Refund Pending.'
+        ? language === 'hi'
+          ? '✓ ऑर्डर रद्द। सत्यापित भुगतान का रिफंड अब लंबित है।'
+          : '✓ Order cancelled. Verified payment refund is now Refund Pending.'
+        : language === 'hi'
+        ? `✓ ऑर्डर रद्द (${translateRefundStatus(refundStatus, language)})।`
         : `✓ Order cancelled (${refundStatus}).`
     );
   };
@@ -1035,15 +1192,18 @@ export default function App() {
           trackingTimeline: [
             ...(o.trackingTimeline || []),
             {
-              date: new Date().toLocaleDateString('en-IN', {
+              date: new Date().toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
                 day: 'numeric',
                 month: 'short',
                 hour: '2-digit',
                 minute: '2-digit',
               }),
-              location: `${o.shippingDetails.city} Doorstep`,
-              title: 'Return Request Registered',
-              description: `Doorstep reverse pickup initiated via ${pickupTrackingId}. Reason: ${reason}`,
+              location: `${o.shippingDetails.city} ${language === 'hi' ? 'घर का पता' : 'Doorstep'}`,
+              title: language === 'hi' ? 'वापसी अनुरोध दर्ज हुआ' : 'Return Request Registered',
+              description:
+                language === 'hi'
+                  ? `${pickupTrackingId} द्वारा रिवर्स पिकअप प्रारंभ। कारण: ${reason}`
+                  : `Doorstep reverse pickup initiated via ${pickupTrackingId}. Reason: ${reason}`,
               completed: true,
               current: true,
             },
@@ -1059,8 +1219,11 @@ export default function App() {
         id: 'notif_artisan_ret_' + Date.now(),
         recipientRole: 'artisan',
         recipientId: artisanProfile.id,
-        title: '🔄 Return Request Received',
-        message: `Customer ${targetOrder.shippingDetails.fullName} requested return for Order #${targetOrder.trackingId}. Reason: ${reason}.`,
+        title: language === 'hi' ? '🔄 वापसी अनुरोध प्राप्त हुआ' : '🔄 Return Request Received',
+        message:
+          language === 'hi'
+            ? `ग्राहक ${targetOrder.shippingDetails.fullName} ने ऑर्डर #${targetOrder.trackingId} की वापसी का अनुरोध किया। कारण: ${reason}।`
+            : `Customer ${targetOrder.shippingDetails.fullName} requested return for Order #${targetOrder.trackingId}. Reason: ${reason}.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now(),
@@ -1072,8 +1235,11 @@ export default function App() {
         id: 'notif_buyer_ret_' + Date.now(),
         recipientRole: 'customer',
         recipientId: targetOrder.customerId,
-        title: '✓ Return Request Registered',
-        message: `Doorstep return pickup assigned (${pickupTrackingId}). Refund of ₹${targetOrder.totalAmount.toLocaleString('en-IN')} via ${refundMethod}.`,
+        title: language === 'hi' ? '✓ वापसी अनुरोध दर्ज हुआ' : '✓ Return Request Registered',
+        message:
+          language === 'hi'
+            ? `डोरस्टेप वापसी पिकअप (${pickupTrackingId}) आवंटित। ${refundMethod} द्वारा ₹${targetOrder.totalAmount.toLocaleString('en-IN')} का रिफंड।`
+            : `Doorstep return pickup assigned (${pickupTrackingId}). Refund of ₹${targetOrder.totalAmount.toLocaleString('en-IN')} via ${refundMethod}.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now() + 5,
@@ -1082,7 +1248,11 @@ export default function App() {
 
       setNotifications((prev) => [buyerNotif, artisanNotif, ...prev]);
     }
-    showToast('✓ Return request registered! Doorstep reverse pickup scheduled.');
+    showToast(
+      language === 'hi'
+        ? '✓ वापसी अनुरोध दर्ज! डोरस्टेप रिवर्स पिकअप निर्धारित किया गया।'
+        : '✓ Return request registered! Doorstep reverse pickup scheduled.'
+    );
   };
 
   // Customer Exchange Request Handler
@@ -1111,15 +1281,18 @@ export default function App() {
           trackingTimeline: [
             ...(o.trackingTimeline || []),
             {
-              date: new Date().toLocaleDateString('en-IN', {
+              date: new Date().toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
                 day: 'numeric',
                 month: 'short',
                 hour: '2-digit',
                 minute: '2-digit',
               }),
-              location: `${o.shippingDetails.city} Artisan Workshop`,
-              title: 'Exchange Request Registered',
-              description: `Replacement requested: ${exchangeDetails}. Reason: ${reason}`,
+              location: `${o.shippingDetails.city} ${language === 'hi' ? 'कारीगर कार्यशाला' : 'Artisan Workshop'}`,
+              title: language === 'hi' ? 'एक्सचेंज अनुरोध दर्ज हुआ' : 'Exchange Request Registered',
+              description:
+                language === 'hi'
+                  ? `बदलाव का अनुरोध: ${exchangeDetails}। कारण: ${reason}`
+                  : `Replacement requested: ${exchangeDetails}. Reason: ${reason}`,
               completed: true,
               current: true,
             },
@@ -1135,8 +1308,11 @@ export default function App() {
         id: 'notif_artisan_exch_' + Date.now(),
         recipientRole: 'artisan',
         recipientId: artisanProfile.id,
-        title: '🔁 Product Exchange Requested',
-        message: `Customer ${targetOrder.shippingDetails.fullName} requested exchange for Order #${targetOrder.trackingId}. Preferred replacement: ${exchangeDetails}.`,
+        title: language === 'hi' ? '🔁 उत्पाद एक्सचेंज का अनुरोध' : '🔁 Product Exchange Requested',
+        message:
+          language === 'hi'
+            ? `ग्राहक ${targetOrder.shippingDetails.fullName} ने ऑर्डर #${targetOrder.trackingId} के लिए एक्सचेंज का अनुरोध किया। पसंदीदा विकल्प: ${exchangeDetails}।`
+            : `Customer ${targetOrder.shippingDetails.fullName} requested exchange for Order #${targetOrder.trackingId}. Preferred replacement: ${exchangeDetails}.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now(),
@@ -1148,8 +1324,11 @@ export default function App() {
         id: 'notif_buyer_exch_' + Date.now(),
         recipientRole: 'customer',
         recipientId: targetOrder.customerId,
-        title: '✓ Exchange Request Registered',
-        message: `Your exchange request for Order #${targetOrder.trackingId} has been sent to the artisan. Replacement tracking: ${exchangeTrackingId}.`,
+        title: language === 'hi' ? '✓ एक्सचेंज अनुरोध दर्ज हुआ' : '✓ Exchange Request Registered',
+        message:
+          language === 'hi'
+            ? `ऑर्डर #${targetOrder.trackingId} के लिए आपका एक्सचेंज अनुरोध कारीगर को भेज दिया गया है। प्रतिस्थापन ट्रैकिंग: ${exchangeTrackingId}।`
+            : `Your exchange request for Order #${targetOrder.trackingId} has been sent to the artisan. Replacement tracking: ${exchangeTrackingId}.`,
         type: 'order_received',
         orderId: targetOrder.id,
         timestamp: Date.now() + 5,
@@ -1158,7 +1337,11 @@ export default function App() {
 
       setNotifications((prev) => [buyerNotif, artisanNotif, ...prev]);
     }
-    showToast('✓ Exchange request registered! Artisan has been notified.');
+    showToast(
+      language === 'hi'
+        ? '✓ एक्सचेंज अनुरोध दर्ज! कारीगर को सूचित कर दिया गया है।'
+        : '✓ Exchange request registered! Artisan has been notified.'
+    );
   };
 
   // Artisan Order Status Update & Notification to Buyer
@@ -1182,7 +1365,14 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 400 || res.status === 409) {
-        showToast(`⚠️ ${data?.error || 'Order status transition rejected by server.'}`);
+        showToast(
+          `⚠️ ${
+            data?.error ||
+            (language === 'hi'
+              ? 'सर्वर द्वारा ऑर्डर स्थिति परिवर्तन अस्वीकृत किया गया।'
+              : 'Order status transition rejected by server.')
+          }`
+        );
         return;
       }
       if (data?.catalogSnapshot) {
@@ -1197,18 +1387,23 @@ export default function App() {
         setOrders((prev) =>
           prev.map((o) => {
             if (o.id !== orderId) return o;
+            const statusText = translateOrderStatus(newStatus, language);
             const updatedTimeline = [
               ...(o.trackingTimeline || []),
               {
-                date: new Date().toLocaleDateString('en-IN', {
+                date: new Date().toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
                   day: 'numeric',
                   month: 'short',
                   hour: '2-digit',
                   minute: '2-digit',
                 }),
-                location: o.courierHub || `${o.shippingDetails.city} Regional Hub`,
-                title: `Status: ${newStatus}`,
-                description: note || `Order updated by artisan to ${newStatus}.`,
+                location: o.courierHub || `${o.shippingDetails.city} ${language === 'hi' ? 'क्षेत्रीय केंद्र' : 'Regional Hub'}`,
+                title: `${language === 'hi' ? 'स्थिति' : 'Status'}: ${statusText}`,
+                description:
+                  note ||
+                  (language === 'hi'
+                    ? `कारीगर द्वारा ऑर्डर स्थिति "${statusText}" में अपडेट की गई।`
+                    : `Order updated by artisan to ${newStatus}.`),
                 completed: true,
                 current: true,
               },
@@ -1240,14 +1435,27 @@ export default function App() {
     }
 
     if (resolvedOrderMeta) {
-      const notifCourier = resolvedOrderMeta.courierPartner || effectiveCourier || 'Manual Artisan Dispatch';
-      const notifTrack = resolvedOrderMeta.trackingId ? ` (Tracking: ${resolvedOrderMeta.trackingId})` : '';
+      const notifCourier = resolvedOrderMeta.courierPartner || effectiveCourier;
+      const courierDisplay = notifCourier
+        ? translateCourierPartner(notifCourier, language)
+        : language === 'hi'
+        ? 'मैनुअल कारीगर प्रेषण'
+        : 'Manual Artisan Dispatch';
+      const statusDisplay = translateOrderStatus(newStatus, language);
+      const notifTrack = resolvedOrderMeta.trackingId
+        ? language === 'hi'
+          ? ` (ट्रैकिंग: ${resolvedOrderMeta.trackingId})`
+          : ` (Tracking: ${resolvedOrderMeta.trackingId})`
+        : '';
       const customerNotif: AppNotification = {
         id: 'notif_cust_status_' + Date.now(),
         recipientRole: 'customer',
         recipientId: resolvedOrderMeta.customerId,
-        title: `🚚 Order ${displayRef} ${newStatus}`,
-        message: `Your handmade order has been updated to "${newStatus}" by ${artisanProfile.name}. Courier: ${notifCourier}${notifTrack}.`,
+        title: language === 'hi' ? `🚚 ऑर्डर ${displayRef}: ${statusDisplay}` : `🚚 Order ${displayRef} ${newStatus}`,
+        message:
+          language === 'hi'
+            ? `${artisanProfile.name} द्वारा आपका हस्तनिर्मित ऑर्डर "${statusDisplay}" स्थिति में अपडेट किया गया है। कूरियर: ${courierDisplay}${notifTrack}।`
+            : `Your handmade order has been updated to "${newStatus}" by ${artisanProfile.name}. Courier: ${courierDisplay}${notifTrack}.`,
         type: newStatus === 'Delivered' ? 'order_delivered' : 'order_dispatched',
         orderId: resolvedOrderMeta.id,
         timestamp: Date.now(),
@@ -1255,7 +1463,11 @@ export default function App() {
       };
 
       setNotifications((prev) => [customerNotif, ...prev]);
-      showToast(`Order ${displayRef} updated to "${newStatus}". Customer notified!`);
+      showToast(
+        language === 'hi'
+          ? `ऑर्डर ${displayRef} "${statusDisplay}" में अपडेट हुआ। ग्राहक को सूचित किया गया!`
+          : `Order ${displayRef} updated to "${newStatus}". Customer notified!`
+      );
     }
   };
 
@@ -1284,14 +1496,21 @@ export default function App() {
       id: 'notif_pub_' + Date.now(),
       recipientRole: 'artisan',
       recipientId: artisanProfile.id,
-      title: '🎉 Product Published to Catalog!',
-      message: `"${newProd.name}" is now live in the Master Catalog & Customer Marketplace.`,
+      title: language === 'hi' ? '🎉 उत्पाद कैटलॉग में प्रकाशित!' : '🎉 Product Published to Catalog!',
+      message:
+        language === 'hi'
+          ? `"${newProd.name}" अब मास्टर कैटलॉग और ग्राहक बाज़ार में लाइव है।`
+          : `"${newProd.name}" is now live in the Master Catalog & Customer Marketplace.`,
       type: 'order_placed',
       timestamp: Date.now(),
       read: false,
     };
     setNotifications((prev) => [pubNotif, ...prev]);
-    showToast(`✨ Product "${newProd.name.slice(0, 25)}..." published successfully!`);
+    showToast(
+      language === 'hi'
+        ? `✨ उत्पाद "${newProd.name.slice(0, 25)}..." सफलतापूर्वक प्रकाशित हो गया!`
+        : `✨ Product "${newProd.name.slice(0, 25)}..." published successfully!`
+    );
   };
 
   // Persistent Delete Product & Associated Delivery/Order Requests
@@ -1333,7 +1552,11 @@ export default function App() {
     }
 
     setSelectedProduct(null);
-    showToast('🗑️ Product and associated delivery & order requests deleted.');
+    showToast(
+      language === 'hi'
+        ? '🗑️ उत्पाद और उससे जुड़े ऑर्डर व डिलीवरी अनुरोध हटा दिए गए।'
+        : '🗑️ Product and associated delivery & order requests deleted.'
+    );
   };
 
   // Customization Request Handlers
@@ -1381,7 +1604,12 @@ export default function App() {
         const { error } = await supabase.from('customization_requests').insert([payload]);
         if (error) {
           console.error('[Supabase Error] Failed to insert customization request:', error);
-          throw new Error(error.message || 'Unable to send customization request. Please try again.');
+          throw new Error(
+            error.message ||
+              (language === 'hi'
+                ? 'कस्टमाइज़ेशन अनुरोध भेजने में असमर्थ। कृपया पुनः प्रयास करें।'
+                : 'Unable to send customization request. Please try again.')
+          );
         }
       } catch (err) {
         console.error('[Supabase Error] Exception saving customization request:', err);
@@ -1398,8 +1626,11 @@ export default function App() {
       id: 'notif_artisan_cust_' + Date.now(),
       recipientRole: 'artisan',
       recipientId: reqData.artisanId,
-      title: '✨ New Custom Craft Request',
-      message: `${reqData.customerName} requested a custom variant for "${reqData.productName}" (Color: ${reqData.color}, Size: ${reqData.size}, Qty: ${reqData.quantity || 1}).`,
+      title: language === 'hi' ? '✨ नया कस्टम शिल्प अनुरोध' : '✨ New Custom Craft Request',
+      message:
+        language === 'hi'
+          ? `${reqData.customerName} ने "${reqData.productName}" के लिए कस्टम अनुरोध किया (रंग: ${reqData.color}, आकार: ${reqData.size}, मात्रा: ${reqData.quantity || 1})।`
+          : `${reqData.customerName} requested a custom variant for "${reqData.productName}" (Color: ${reqData.color}, Size: ${reqData.size}, Qty: ${reqData.quantity || 1}).`,
       type: 'order_received',
       timestamp: Date.now(),
       read: false,
@@ -1409,15 +1640,22 @@ export default function App() {
     const buyerNotif: AppNotification = {
       id: 'notif_buyer_cust_' + Date.now(),
       recipientRole: 'customer',
-      title: '✓ Customization Request Sent',
-      message: `Your custom craft request for "${reqData.productName}" was delivered directly to ${reqData.artisanName}.`,
+      title: language === 'hi' ? '✓ कस्टमाइज़ेशन अनुरोध भेजा गया' : '✓ Customization Request Sent',
+      message:
+        language === 'hi'
+          ? `"${reqData.productName}" के लिए आपका कस्टम शिल्प अनुरोध सीधे ${reqData.artisanName} को भेज दिया गया है।`
+          : `Your custom craft request for "${reqData.productName}" was delivered directly to ${reqData.artisanName}.`,
       type: 'order_received',
       timestamp: Date.now() + 2,
       read: false,
     };
 
     setNotifications((prev) => [buyerNotif, artisanNotif, ...prev]);
-    showToast('✓ Custom craft request sent directly to artisan!');
+    showToast(
+      language === 'hi'
+        ? '✓ कस्टम शिल्प अनुरोध सीधे कारीगर को भेज दिया गया!'
+        : '✓ Custom craft request sent directly to artisan!'
+    );
   };
 
   const handleUpdateCustomizationStatus = async (
@@ -1455,15 +1693,27 @@ export default function App() {
         recipientRole: 'customer',
         title:
           status === 'Accepted'
-            ? '✨ Customization Request Accepted!'
+            ? language === 'hi'
+              ? '✨ कस्टमाइज़ेशन अनुरोध स्वीकृत!'
+              : '✨ Customization Request Accepted!'
             : status === 'Changes Requested'
-            ? '🎨 Artisan Suggested Adjustments'
+            ? language === 'hi'
+              ? '🎨 कारीगर ने बदलाव का सुझाव दिया'
+              : '🎨 Artisan Suggested Adjustments'
+            : language === 'hi'
+            ? 'कस्टमाइज़ेशन अनुरोध अपडेट'
             : 'Customization Request Update',
         message:
           status === 'Accepted'
-            ? `${targetReq.artisanName} accepted your custom craft request for "${targetReq.productName}"! Estimated time: ~${details?.estimatedDays || 7} days.`
+            ? language === 'hi'
+              ? `${targetReq.artisanName} ने "${targetReq.productName}" के लिए आपका कस्टम अनुरोध स्वीकार कर लिया! अनुमानित समय: ~${details?.estimatedDays || 7} दिन।`
+              : `${targetReq.artisanName} accepted your custom craft request for "${targetReq.productName}"! Estimated time: ~${details?.estimatedDays || 7} days.`
             : status === 'Changes Requested'
-            ? `${targetReq.artisanName} reviewed your request for "${targetReq.productName}" and suggested modifications: "${details?.artisanResponse || 'Please check requested adjustments'}".`
+            ? language === 'hi'
+              ? `${targetReq.artisanName} ने "${targetReq.productName}" के अनुरोध की समीक्षा की और बदलाव का सुझाव दिया: "${details?.artisanResponse || 'कृपया सुझाए गए समायोजन देखें'}"।`
+              : `${targetReq.artisanName} reviewed your request for "${targetReq.productName}" and suggested modifications: "${details?.artisanResponse || 'Please check requested adjustments'}".`
+            : language === 'hi'
+            ? `${targetReq.artisanName} आपका अनुरोध स्वीकार करने में असमर्थ रहे: "${details?.artisanResponse || 'क्षमता पूर्ण है'}"।`
             : `${targetReq.artisanName} was unable to accept your request: "${details?.artisanResponse || 'Capacity reached'}".`,
         type: 'order_received',
         timestamp: Date.now(),
@@ -1475,9 +1725,15 @@ export default function App() {
 
     showToast(
       status === 'Accepted'
-        ? '✓ Custom craft request accepted!'
+        ? language === 'hi'
+          ? '✓ कस्टम शिल्प अनुरोध स्वीकृत!'
+          : '✓ Custom craft request accepted!'
         : status === 'Changes Requested'
-        ? '✓ Modification proposal sent to customer!'
+        ? language === 'hi'
+          ? '✓ बदलाव का प्रस्ताव ग्राहक को भेज दिया गया!'
+          : '✓ Modification proposal sent to customer!'
+        : language === 'hi'
+        ? 'कस्टम अनुरोध अस्वीकार किया गया।'
         : 'Custom request declined.'
     );
   };
@@ -1520,8 +1776,11 @@ export default function App() {
                   id: 'notif_pay_verified_' + Date.now(),
                   recipientRole: 'customer',
                   recipientId: updatedOrder.customerId,
-                  title: '✓ Payment Verified',
-                  message: `Payment for order ${ref} (₹${updatedOrder.totalAmount.toLocaleString('en-IN')}) has been verified.`,
+                  title: language === 'hi' ? '✓ भुगतान सत्यापित' : '✓ Payment Verified',
+                  message:
+                    language === 'hi'
+                      ? `ऑर्डर ${ref} (₹${updatedOrder.totalAmount.toLocaleString('en-IN')}) का भुगतान सत्यापित हो गया है।`
+                      : `Payment for order ${ref} (₹${updatedOrder.totalAmount.toLocaleString('en-IN')}) has been verified.`,
                   type: 'order_placed',
                   orderId: updatedOrder.id,
                   timestamp: Date.now(),
@@ -1619,7 +1878,11 @@ export default function App() {
           if (authSession?.role === 'customer') {
             setActiveView('customer-type-select');
           } else {
-            showToast('Artisans operate exclusively in the Artisan Workshop.');
+            showToast(
+              language === 'hi'
+                ? 'कारीगर केवल कारीगर कार्यशाला में कार्य करते हैं।'
+                : 'Artisans operate exclusively in the Artisan Workshop.'
+            );
           }
         }}
         authSession={authSession}
@@ -1663,7 +1926,11 @@ export default function App() {
             savedShippingDetails={savedShippingDetails}
             onUpdateShippingDetails={(d) => {
               setSavedShippingDetails(d);
-              showToast('✓ Customer delivery details updated.');
+              showToast(
+                language === 'hi'
+                  ? '✓ ग्राहक डिलीवरी विवरण अपडेट हो गया।'
+                  : '✓ Customer delivery details updated.'
+              );
             }}
             onCancelOrder={handleCancelOrder}
             onRequestReturn={handleRequestReturn}
@@ -1692,7 +1959,11 @@ export default function App() {
             profile={artisanProfile}
             onUpdateProfile={(p) => {
               setArtisanProfile(p);
-              showToast('✓ Artisan profile saved with non-negative experience validation.');
+              showToast(
+                language === 'hi'
+                  ? '✓ कारीगर प्रोफ़ाइल सफलतापूर्वक सहेजी गई।'
+                  : '✓ Artisan profile saved with non-negative experience validation.'
+              );
             }}
             products={products}
             orders={orders}
@@ -1728,11 +1999,11 @@ export default function App() {
         type="button"
         onClick={() => setIsAskAiOpen(true)}
         className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-5 py-3.5 bg-[#8B5E34] hover:bg-[#734B26] text-white rounded-full shadow-2xl hover:scale-105 active:scale-95 transition-all border border-[#E6D5C3]"
-        title="Ask KalaKriti AI Assistant"
+        title={language === 'hi' ? 'कलाकृति AI सहायक से पूछें' : 'Ask KalaKriti AI Assistant'}
       >
         <Bot className="w-5 h-5" />
         <span className="text-xs font-bold font-serif tracking-wide">
-          Ask KalaKriti AI
+          {language === 'hi' ? 'कलाकृति AI से पूछें' : 'Ask KalaKriti AI'}
         </span>
         <Sparkles className="w-3.5 h-3.5 text-[#E6D5C3]" />
       </button>
@@ -1767,7 +2038,11 @@ export default function App() {
         onClose={() => setIsNotificationsOpen(false)}
         onMarkAllRead={() => {
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-          showToast('All notifications marked as read.');
+          showToast(
+            language === 'hi'
+              ? 'सभी सूचनाएं पढ़ी गई के रूप में चिह्नित।'
+              : 'All notifications marked as read.'
+          );
         }}
         onNotificationClick={handleNotificationClick}
         currentRole={currentRole}
@@ -1816,28 +2091,34 @@ export default function App() {
                     onClick={() => handleGuardedNavigate('home')}
                     className="hover:text-white transition-colors"
                   >
-                    Customer Shop
+                    {language === 'hi' ? 'ग्राहक दुकान' : 'Customer Shop'}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleGuardedNavigate('my-orders')}
                     className="hover:text-white transition-colors"
                   >
-                    Live Delivery Tracking
+                    {language === 'hi' ? 'लाइव डिलीवरी ट्रैकिंग' : 'Live Delivery Tracking'}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSwitchCustomerType(authSession.customerType === 'b2b' ? 'individual' : 'b2b')}
                     className="hover:text-white transition-colors underline decoration-dotted"
                   >
-                    {authSession.customerType === 'b2b' ? 'Switch to Retail Shop' : 'Switch to B2B Wholesale'}
+                    {authSession.customerType === 'b2b'
+                      ? language === 'hi'
+                        ? 'खुदरा दुकान पर स्विच करें'
+                        : 'Switch to Retail Shop'
+                      : language === 'hi'
+                      ? 'B2B थोक पोर्टल पर स्विच करें'
+                      : 'Switch to B2B Wholesale'}
                   </button>
                   <button
                     type="button"
                     onClick={handleLogout}
                     className="hover:text-[#E8927C] transition-colors"
                   >
-                    Sign Out ({authSession.userName})
+                    {language === 'hi' ? 'साइन आउट' : 'Sign Out'} ({authSession.userName})
                   </button>
                 </>
               ) : authSession?.role === 'artisan' ? (
@@ -1847,18 +2128,18 @@ export default function App() {
                     onClick={() => handleGuardedNavigate('artisan-dashboard')}
                     className="hover:text-white font-medium transition-colors"
                   >
-                    Artisan Workshop
+                    {language === 'hi' ? 'कारीगर कार्यशाला' : 'Artisan Workshop'}
                   </button>
                   <span className="text-[#A68B6D]">|</span>
                   <span className="text-[#E6D5C3]/70 text-xs">
-                    Signed in as Radhaben
+                    {language === 'hi' ? 'राधाबेन के रूप में लॉगिन' : 'Signed in as Radhaben'}
                   </span>
                   <button
                     type="button"
                     onClick={handleLogout}
                     className="hover:text-[#E8927C] transition-colors"
                   >
-                    Sign Out
+                    {language === 'hi' ? 'साइन आउट' : 'Sign Out'}
                   </button>
                 </>
               ) : (
@@ -1867,7 +2148,7 @@ export default function App() {
                   onClick={() => setActiveView('login')}
                   className="hover:text-white transition-colors"
                 >
-                  Sign In
+                  {language === 'hi' ? 'साइन इन करें' : 'Sign In'}
                 </button>
               )}
             </div>
@@ -1875,10 +2156,20 @@ export default function App() {
 
           <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-[#A68B6D]">
             <p>
-              © {new Date().getFullYear()} KalaKriti Artisan Marketplace. Empowering Indian master craftspeople with direct UPI QR commerce and AI-powered storytelling.
+              {language === 'hi'
+                ? `© ${new Date().getFullYear()} कलाकृति कारीगर मार्केटप्लेस। प्रत्यक्ष UPI QR वाणिज्य और AI कहानी के साथ भारतीय मास्टर शिल्पकारों को सशक्त बनाना।`
+                : `© ${new Date().getFullYear()} KalaKriti Artisan Marketplace. Empowering Indian master craftspeople with direct UPI QR commerce and AI-powered storytelling.`}
             </p>
             <p className="flex items-center gap-1 text-[#E6D5C3]">
-              Crafted with <Heart className="w-3.5 h-3.5 text-[#8B5E34] fill-[#8B5E34]" /> for Indian Heritage
+              {language === 'hi' ? (
+                <>
+                  भारतीय विरासत के लिए <Heart className="w-3.5 h-3.5 text-[#8B5E34] fill-[#8B5E34]" /> से निर्मित
+                </>
+              ) : (
+                <>
+                  Crafted with <Heart className="w-3.5 h-3.5 text-[#8B5E34] fill-[#8B5E34]" /> for Indian Heritage
+                </>
+              )}
             </p>
           </div>
         </div>

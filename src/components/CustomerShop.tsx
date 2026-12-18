@@ -199,11 +199,19 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
     if (!file) return;
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setVisualError('Please select a JPG, PNG, or WEBP image for visual search.');
+      setVisualError(
+        language === 'hi'
+          ? 'कृपया विज़ुअल खोज के लिए JPG, PNG या WEBP फ़ोटो चुनें।'
+          : 'Please select a JPG, PNG, or WEBP image for visual search.'
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setVisualError('Image size must be under 5MB.');
+      setVisualError(
+        language === 'hi'
+          ? 'फ़ोटो का आकार 5MB से कम होना चाहिए।'
+          : 'Image size must be under 5MB.'
+      );
       return;
     }
 
@@ -237,19 +245,27 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
         body: JSON.stringify({
           imageBase64: base64,
           catalog: publishedCatalog,
+          language,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setVisualError(
           data.error ||
-            'AI Visual Search could not analyze this photo right now. Please ensure GEMINI_API_KEY is configured.'
+            (language === 'hi'
+              ? 'AI विज़ुअल खोज अभी इस फ़ोटो का विश्लेषण नहीं कर सकी। कृपया GEMINI_API_KEY सेटिंग जांचें।'
+              : 'AI Visual Search could not analyze this photo right now. Please ensure GEMINI_API_KEY is configured.')
         );
         return;
       }
       setVisualResult(data);
     } catch (err: any) {
-      setVisualError(err?.message || 'Visual search failed. Please try another photo.');
+      setVisualError(
+        err?.message ||
+          (language === 'hi'
+            ? 'विज़ुअल खोज विफल रही। कृपया कोई दूसरी फ़ोटो आज़माएं।'
+            : 'Visual search failed. Please try another photo.')
+      );
     } finally {
       setIsVisualSearching(false);
     }
@@ -407,7 +423,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                 type="button"
                 onClick={() => onSearchChange && onSearchChange('')}
                 className="absolute right-24 top-3 p-1 text-[#8C7355] hover:text-[#3E2723]"
-                title="Clear search"
+                title={language === 'hi' ? 'खोज साफ़ करें' : 'Clear search'}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -516,8 +532,11 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                   </h4>
                   <p className="text-[11px] text-[#6D5843] mt-0.5">
                     {isVisualSearching
-                      ? 'Analyzing patterns, weave, natural materials, and colors against live crafts...'
-                      : visualResult?.traits?.summary || 'Uploaded image ready'}
+                      ? language === 'hi'
+                        ? 'लाइव शिल्प संग्रह से पैटर्न, बुनाई, प्राकृतिक सामग्री और रंगों का मिलान किया जा रहा है...'
+                        : 'Analyzing patterns, weave, natural materials, and colors against live crafts...'
+                      : visualResult?.traits?.summary ||
+                        (language === 'hi' ? 'अपलोड की गई फ़ोटो तैयार है' : 'Uploaded image ready')}
                   </p>
                   {visualResult?.traits && (
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -550,14 +569,14 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                   onClick={() => visualFileInputRef.current?.click()}
                   className="px-3 py-1.5 bg-white hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl text-[11px] font-bold text-[#3E2723] flex items-center gap-1"
                 >
-                  <RefreshCw className="w-3 h-3" /> Replace Photo
+                  <RefreshCw className="w-3 h-3" /> {language === 'hi' ? 'फ़ोटो बदलें' : 'Replace Photo'}
                 </button>
                 <button
                   type="button"
                   onClick={clearVisualSearch}
                   className="px-3 py-1.5 bg-white hover:bg-red-50 border border-[#E6D5C3] rounded-xl text-[11px] font-bold text-[#6D5843] hover:text-red-700"
                 >
-                  Clear
+                  {language === 'hi' ? 'हटाएं' : 'Clear'}
                 </button>
               </div>
             </div>
@@ -565,7 +584,11 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
             {isVisualSearching && (
               <div className="flex items-center gap-2 text-xs text-[#8B5E34] py-4 justify-center">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Finding handcrafted matches from KalaKriti artisans...</span>
+                <span>
+                  {language === 'hi'
+                    ? 'कलाकृति कारीगरों के समान हस्तनिर्मित उत्पाद खोजे जा रहे हैं...'
+                    : 'Finding handcrafted matches from KalaKriti artisans...'}
+                </span>
               </div>
             )}
 
@@ -596,10 +619,14 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
               ) : (
                 <div className="p-6 bg-white border border-[#E6D5C3] rounded-2xl text-center space-y-2">
                   <p className="text-xs font-bold text-[#3E2723]">
-                    No direct visual matches found in current live stock.
+                    {language === 'hi'
+                      ? 'वर्तमान लाइव स्टॉक में कोई सीधा विज़ुअल मिलान नहीं मिला।'
+                      : 'No direct visual matches found in current live stock.'}
                   </p>
                   <p className="text-[11px] text-[#8C7355]">
-                    Try another photo or browse the personalized craft collections below.
+                    {language === 'hi'
+                      ? 'कृपया कोई अन्य फ़ोटो आज़माएं या नीचे दिए गए विशेष शिल्प संग्रह देखें।'
+                      : 'Try another photo or browse the personalized craft collections below.'}
                   </p>
                 </div>
               )
@@ -692,14 +719,15 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                           type="button"
                           onClick={() => onToggleWishlist(product)}
                           className="p-1.5 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0"
-                          title="Remove from Wishlist"
+                          title={language === 'hi' ? 'विशलिस्ट से हटाएं' : 'Remove from Wishlist'}
                         >
                           <Heart className="w-3.5 h-3.5 fill-rose-500" />
                         </button>
                       )}
                     </div>
                     <p className="text-[11px] text-[#8C7355]">
-                      By {product.artisanName} · {product.artisanLocation.split(',')[0]}
+                      {language === 'hi' ? 'निर्माता:' : 'By'} {product.artisanName} ·{' '}
+                      {product.artisanLocation.split(',')[0]}
                     </p>
                     <p className="text-sm font-bold font-serif text-[#8B5E34]">
                       ₹{product.price.toLocaleString('en-IN')}
@@ -711,7 +739,11 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                         className="px-3.5 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 shadow-2xs"
                       >
                         <ShoppingBag className="w-3.5 h-3.5" />
-                        {cartQtyMap[product.id] > 0 ? `${cartQtyMap[product.id]} in Cart` : t.addToCart}
+                        {cartQtyMap[product.id] > 0
+                          ? language === 'hi'
+                            ? `${cartQtyMap[product.id]} कार्ट में`
+                            : `${cartQtyMap[product.id]} in Cart`
+                          : t.addToCart}
                       </button>
                     </div>
                   </div>

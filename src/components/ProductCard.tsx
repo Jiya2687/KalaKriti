@@ -1,6 +1,7 @@
 import React from 'react';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { translateCategory } from '../data/translations';
 import { ShoppingBag, Heart, Star, Sparkles } from 'lucide-react';
 
 interface ProductCardProps {
@@ -60,7 +61,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {/* Visual Search Match Badge */}
         {similarityBadge && (
           <span
-            title={similarityBadge.reason || 'AI Visual Match'}
+            title={similarityBadge.reason || (language === 'hi' ? 'AI विज़ुअल मिलान' : 'AI Visual Match')}
             className="absolute bottom-2.5 left-3 text-[10px] font-bold bg-[#244238]/90 text-white px-2.5 py-0.5 rounded-full shadow-2xs flex items-center gap-1"
           >
             <Sparkles className="w-3 h-3 text-[#D8962B]" />
@@ -76,8 +77,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               e.stopPropagation();
               onToggleWishlist(e, product);
             }}
-            aria-label={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
-            title={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+            aria-label={
+              isWishlisted
+                ? language === 'hi'
+                  ? 'विशलिस्ट से हटाएं'
+                  : 'Remove from Wishlist'
+                : language === 'hi'
+                ? 'विशलिस्ट में जोड़ें'
+                : 'Add to Wishlist'
+            }
+            title={
+              isWishlisted
+                ? language === 'hi'
+                  ? 'विशलिस्ट से हटाएं'
+                  : 'Remove from Wishlist'
+                : language === 'hi'
+                ? 'विशलिस्ट में जोड़ें'
+                : 'Add to Wishlist'
+            }
             className={`absolute top-3 right-3 z-10 w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition-all cursor-pointer ${
               isWishlisted
                 ? 'bg-[#8B5E34] text-white border-[#8B5E34] scale-105'
@@ -97,7 +114,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 : 'bg-[#FDFBF9] text-[#8C7355] border border-[#E6D5C3]'
             }`}
           >
-            {product.status}
+            {language === 'hi'
+              ? product.status === 'published'
+                ? 'प्रकाशित'
+                : product.status === 'draft'
+                ? 'ड्राफ्ट'
+                : product.status
+              : product.status}
           </span>
         )}
       </div>
@@ -105,7 +128,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Information */}
       <div className="flex flex-col flex-1 p-4 space-y-2">
         <div className="flex items-center justify-between gap-1 text-[11px] text-[#8B5E34] font-bold uppercase tracking-wider">
-          <span className="truncate">{product.category}</span>
+          <span className="truncate">{translateCategory(product.category, language)}</span>
           {showStatus && product.productCode ? (
             <span className="text-[10px] font-mono font-bold text-[#6D5843] bg-[#FAF9F7] px-1.5 py-0.5 rounded border border-[#E6D5C3] shrink-0">
               {product.productCode}
@@ -131,8 +154,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         {showArtisan && (
           <p className="text-[11px] text-[#8C7355] flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#8B5E34]" /> {product.artisanName || 'Master Artisan'} ·{' '}
-            {(product.artisanLocation || 'India').split(',')[0]}
+            <span className="w-1.5 h-1.5 rounded-full bg-[#8B5E34]" />{' '}
+            {product.artisanName || (language === 'hi' ? 'मास्टर कारीगर' : 'Master Artisan')} ·{' '}
+            {(product.artisanLocation || (language === 'hi' ? 'भारत' : 'India')).split(',')[0]}
           </p>
         )}
 
@@ -160,7 +184,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   ? 'bg-[#8B5E34] text-white hover:bg-[#734B26] border border-[#8B5E34]'
                   : 'text-[#3E2723] hover:text-white bg-[#F5F1EE] hover:bg-[#8B5E34] border border-[#E6D5C3]'
               }`}
-              title={cartQty > 0 ? `${cartQty} in Cart (Click to add more & view bag)` : t.addToCart}
+              title={
+                cartQty > 0
+                  ? language === 'hi'
+                    ? `कार्ट में ${cartQty} (अधिक जोड़ने या बैग देखने के लिए क्लिक करें)`
+                    : `${cartQty} in Cart (Click to add more & view bag)`
+                  : t.addToCart
+              }
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               {cartQty > 0 ? (

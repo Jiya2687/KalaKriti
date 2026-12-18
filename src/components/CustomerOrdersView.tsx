@@ -5,6 +5,12 @@ import { CancelOrderModal } from './CancelOrderModal';
 import { ReturnExchangeModal } from './ReturnExchangeModal';
 import { useLanguage } from '../context/LanguageContext';
 import {
+  translateOrderStatus,
+  translatePaymentStatus,
+  translateCourierPartner,
+  translateRefundStatus,
+} from '../data/translations';
+import {
   Package,
   Truck,
   MapPin,
@@ -218,23 +224,25 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                             : 'bg-[#FAF9F7] text-[#8B5E34] border border-[#E6D5C3]'
                         }`}
                       >
-                        {order.status}
+                        {translateOrderStatus(order.status, language)}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF9F7] text-[#6D5843] border border-[#E6D5C3]">
-                        {order.paymentStatus}
+                        {translatePaymentStatus(order.paymentStatus, language)}
                       </span>
                       {order.autoAccepted && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          ✓ AI Auto-Accepted
+                          {language === 'hi' ? '✓ AI स्वतः स्वीकृत' : '✓ AI Auto-Accepted'}
                         </span>
                       )}
                     </div>
                     <p className="text-[11px] text-[#8C7355] mt-0.5">
                       {t.courierPartner}:{' '}
-                      <strong className="text-[#3E2723]">{order.courierPartner}</strong>
+                      <strong className="text-[#3E2723]">
+                        {translateCourierPartner(order.courierPartner, language)}
+                      </strong>
                       {order.courierAutoAssigned && (
                         <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          Auto-Assigned
+                          {language === 'hi' ? 'स्वतः आवंटित' : 'Auto-Assigned'}
                         </span>
                       )}
                       {order.trackingId ? (
@@ -243,7 +251,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       ·{' '}
                       {order.expectedPrepText && (
                         <span className="text-[#3E2723] font-medium">
-                          Prep: {order.expectedPrepText} ·{' '}
+                          {language === 'hi' ? 'तैयारी:' : 'Prep:'} {order.expectedPrepText} ·{' '}
                         </span>
                       )}
                       {!order.liveCourierEnabled && (
@@ -311,7 +319,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       {language === 'hi' ? 'डिलीवरी का पता:' : 'Delivering To:'}
                     </strong>
                     <p className="font-bold text-[#3E2723]">
-                      {order.shippingDetails?.fullName || 'Valued Customer'} ({order.shippingDetails?.phone || 'N/A'})
+                      {order.shippingDetails?.fullName || (language === 'hi' ? 'सम्मानित ग्राहक' : 'Valued Customer')} ({order.shippingDetails?.phone || 'N/A'})
                     </p>
                     <p className="text-[#6D5843] text-[11px] line-clamp-1">
                       {order.shippingDetails?.addressLine1 || ''}, {order.shippingDetails?.city || ''},{' '}
@@ -335,7 +343,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                     <span className="text-[10px] font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded shrink-0">
                       {order.refundStatus === 'Not Applicable' || order.cancellationDetails.refundStatus === 'Not Applicable'
                         ? (language === 'hi' ? 'रिफंड लागू नहीं' : 'No Refund Needed')
-                        : order.refundStatus || order.cancellationDetails.refundStatus || 'Refund Pending'}
+                        : translateRefundStatus(order.refundStatus || order.cancellationDetails.refundStatus, language)}
                     </span>
                   </div>
                 )}
@@ -349,7 +357,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded shrink-0">
-                      {order.status}
+                      {translateOrderStatus(order.status, language)}
                     </span>
                   </div>
                 )}
@@ -363,7 +371,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded shrink-0">
-                      {order.status}
+                      {translateOrderStatus(order.status, language)}
                     </span>
                   </div>
                 )}
@@ -728,11 +736,14 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                             </span>
                           </div>
                           <p className="text-[11px] text-[#8C7355] mt-0.5">
-                            {new Date(req.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}{' '}
+                            {new Date(req.createdAt).toLocaleDateString(
+                              language === 'hi' ? 'hi-IN' : 'en-IN',
+                              {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              }
+                            )}{' '}
                             • {language === 'hi' ? 'मूल शिल्प मूल्य:' : 'Base Price:'} ₹{req.productPrice?.toLocaleString('en-IN')}
                           </p>
                         </div>
@@ -834,7 +845,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                             />
                             <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold">
-                              View
+                              {language === 'hi' ? 'देखें' : 'View'}
                             </div>
                           </button>
                         </div>
@@ -856,17 +867,26 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                     {req.status === 'Accepted' && (
                       <div className="p-3.5 bg-emerald-50/80 border border-emerald-200/80 rounded-xl space-y-1.5 text-xs">
                         <div className="flex items-center justify-between font-bold text-emerald-900">
-                          <span>✓ Artisan Agreed to Craft!</span>
-                          {req.estimatedPrice && <span>Agreed Estimate: ₹{req.estimatedPrice.toLocaleString('en-IN')}</span>}
+                          <span>
+                            {language === 'hi' ? '✓ कारीगर निर्माण के लिए सहमत!' : '✓ Artisan Agreed to Craft!'}
+                          </span>
+                          {req.estimatedPrice && (
+                            <span>
+                              {language === 'hi' ? 'सहमति अनुमान:' : 'Agreed Estimate:'} ₹
+                              {req.estimatedPrice.toLocaleString('en-IN')}
+                            </span>
+                          )}
                         </div>
                         {req.estimatedDays && (
                           <p className="text-emerald-800 text-[11px]">
-                            Crafting & Dispatch timeline: ~{req.estimatedDays} business days
+                            {language === 'hi'
+                              ? `निर्माण एवं प्रेषण समय: ~${req.estimatedDays} कार्य दिवस`
+                              : `Crafting & Dispatch timeline: ~${req.estimatedDays} business days`}
                           </p>
                         )}
                         {req.artisanResponse && (
                           <p className="text-emerald-900 text-xs italic">
-                            Artisan Note: "{req.artisanResponse}"
+                            {language === 'hi' ? 'कारीगर का संदेश:' : 'Artisan Note:'} "{req.artisanResponse}"
                           </p>
                         )}
                       </div>
@@ -875,15 +895,18 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                     {req.status === 'Changes Requested' && (
                       <div className="p-3.5 bg-purple-50/80 border border-purple-200/80 rounded-xl space-y-1 text-xs">
                         <span className="font-bold text-purple-900 flex items-center gap-1.5">
-                          <RefreshCw className="w-3.5 h-3.5" /> Artisan Requested Adjustments
+                          <RefreshCw className="w-3.5 h-3.5" />{' '}
+                          {language === 'hi' ? 'कारीगर ने बदलाव का अनुरोध किया है' : 'Artisan Requested Adjustments'}
                         </span>
                         {req.artisanResponse ? (
                           <p className="text-purple-800 text-xs italic">
-                            Artisan Feedback: "{req.artisanResponse}"
+                            {language === 'hi' ? 'कारीगर की प्रतिक्रिया:' : 'Artisan Feedback:'} "{req.artisanResponse}"
                           </p>
                         ) : (
                           <p className="text-purple-800 text-[11px]">
-                            The artisan requested slight modifications to colors, motifs, or dimensions. Check their note or contact them directly.
+                            {language === 'hi'
+                              ? 'कारीगर ने रंग, रूपांकन या आकार में हल्के बदलाव का सुझाव दिया है। कृपया उनका संदेश देखें।'
+                              : 'The artisan requested slight modifications to colors, motifs, or dimensions. Check their note or contact them directly.'}
                           </p>
                         )}
                       </div>
@@ -891,10 +914,12 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
                     {req.status === 'Declined' && (
                       <div className="p-3.5 bg-rose-50/80 border border-rose-200/80 rounded-xl space-y-1 text-xs">
-                        <span className="font-bold text-rose-900">Request Status Note</span>
+                        <span className="font-bold text-rose-900">
+                          {language === 'hi' ? 'अनुरोध स्थिति टिप्पणी' : 'Request Status Note'}
+                        </span>
                         {req.artisanResponse && (
                           <p className="text-rose-800 text-xs italic">
-                            Artisan Note: "{req.artisanResponse}"
+                            {language === 'hi' ? 'कारीगर का संदेश:' : 'Artisan Note:'} "{req.artisanResponse}"
                           </p>
                         )}
                       </div>

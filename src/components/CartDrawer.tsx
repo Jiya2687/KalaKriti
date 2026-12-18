@@ -171,7 +171,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         {saved.product.name}
                       </h4>
                       <p className="text-[10px] text-[#8C7355]">
-                        By {saved.product.artisanName} · ₹{saved.product.price.toLocaleString('en-IN')}
+                        {language === 'hi' ? 'कारीगर' : 'By'} {saved.product.artisanName} · ₹{saved.product.price.toLocaleString('en-IN')}
                       </p>
 
                       <div className="flex items-center gap-2 mt-2">

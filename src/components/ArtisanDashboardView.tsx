@@ -6,7 +6,8 @@ import { ArtisanProfileView } from './ArtisanProfileView';
 import { AddProductWizard } from './AddProductWizard';
 import { ProductReadyIn30Seconds } from './ProductReadyIn30Seconds';
 import { ArtisanCustomizationManagement } from './ArtisanCustomizationManagement';
-import { Package, Plus, User, Sparkles, TrendingUp, IndianRupee, Eye, ShoppingBag, Truck, Award, Zap } from 'lucide-react';
+import { Package, Plus, User, Sparkles, Truck, Zap } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 interface ArtisanDashboardViewProps {
   profile:
@@ -44,6 +45,9 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
   onRefreshCustomizations,
   onUpdateCustomizationStatus,
 }) => {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
+
   const [activeTab, setActiveTab] = useState<'products' | 'orders' | 'profile' | 'wizard' | 'ready30s' | 'customizations'>('orders');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
@@ -93,11 +97,6 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
     setActiveTab('ready30s');
   };
 
-  const handleStartEditProduct = (p: Product) => {
-    setEditingProduct(p);
-    setActiveTab('wizard');
-  };
-
   return (
     <div className="space-y-6">
       {/* Top Banner with Artisan Quick Stats */}
@@ -111,11 +110,11 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               <div className="flex items-center gap-2">
                 <h1 className="text-2xl font-bold font-serif">{profile.name}</h1>
                 <span className="text-[10px] font-bold bg-[#E6D5C3] text-[#3E2723] px-2.5 py-0.5 rounded-full">
-                  Master Artisan
+                  {isHi ? 'मास्टर कारीगर' : 'Master Artisan'}
                 </span>
               </div>
               <p className="text-xs text-[#F5F1EE] mt-0.5">
-                {profile.craft} · {profile.location} · <strong>{profile.experienceYears} Years Experience</strong>
+                {profile.craft} · {profile.location} · <strong>{profile.experienceYears} {isHi ? 'वर्षों का अनुभव' : 'Years Experience'}</strong>
               </p>
             </div>
           </div>
@@ -125,24 +124,24 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               type="button"
               onClick={handleStart30sReady}
               className="px-4 py-2.5 text-xs font-bold text-[#244238] bg-[#EAF2ED] hover:bg-white rounded-xl shadow-md flex items-center gap-1.5 transition-transform active:scale-95 border-2 border-[#D8962B]"
-              title="Superfast 1-click photo upload product listing"
+              title={isHi ? 'सुपरफास्ट 1-क्लिक फोटो अपलोड लिस्टिंग' : 'Superfast 1-click photo upload product listing'}
             >
               <Zap className="w-4 h-4 text-[#D8962B] fill-current" />
-              <span>✨ Product Ready in 30s</span>
+              <span>{isHi ? '✨ 30 सेकंड में उत्पाद तैयार' : '✨ Product Ready in 30s'}</span>
             </button>
             <button
               type="button"
               onClick={onOpenAskAi}
               className="px-4 py-2.5 text-xs font-bold text-[#3E2723] bg-[#F5F1EE] hover:bg-white rounded-xl shadow-xs flex items-center gap-1.5 transition-transform active:scale-95 border border-[#E6D5C3]"
             >
-              <Sparkles className="w-4 h-4 text-[#8B5E34]" /> Ask KalaKriti AI
+              <Sparkles className="w-4 h-4 text-[#8B5E34]" /> {isHi ? 'कलाकृति AI से पूछें' : 'Ask KalaKriti AI'}
             </button>
             <button
               type="button"
               onClick={handleStartAddProduct}
               className="px-5 py-2.5 text-xs font-bold text-white bg-[#3E2723] hover:bg-[#2A1A17] rounded-xl shadow-xs flex items-center gap-1.5 transition-transform active:scale-95 border border-[#E6D5C3]/30"
             >
-              <Plus className="w-4 h-4" /> Add New Craft Listing
+              <Plus className="w-4 h-4" /> {isHi ? 'नया शिल्प जोड़ें' : 'Add New Craft Listing'}
             </button>
           </div>
         </div>
@@ -150,24 +149,24 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
         {/* 4 Metric Badges */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/15 text-xs">
           <div className="p-3.5 bg-white/10 backdrop-blur-xs rounded-2xl border border-white/10">
-            <span className="text-[11px] text-[#F5F1EE] block">Active Listings</span>
-            <span className="text-xl font-bold font-serif text-white mt-0.5 block">{myProducts.length} items</span>
+            <span className="text-[11px] text-[#F5F1EE] block">{isHi ? 'सक्रिय लिस्टिंग' : 'Active Listings'}</span>
+            <span className="text-xl font-bold font-serif text-white mt-0.5 block">{myProducts.length} {isHi ? 'उत्पाद' : 'items'}</span>
           </div>
 
           <div className="p-3.5 bg-white/10 backdrop-blur-xs rounded-2xl border border-white/10">
-            <span className="text-[11px] text-[#F5F1EE] block">Customer Orders</span>
-            <span className="text-xl font-bold font-serif text-white mt-0.5 block">{myOrders.length} orders</span>
+            <span className="text-[11px] text-[#F5F1EE] block">{isHi ? 'ग्राहक ऑर्डर' : 'Customer Orders'}</span>
+            <span className="text-xl font-bold font-serif text-white mt-0.5 block">{myOrders.length} {isHi ? 'ऑर्डर' : 'orders'}</span>
           </div>
 
           <div className="p-3.5 bg-white/10 backdrop-blur-xs rounded-2xl border border-white/10">
-            <span className="text-[11px] text-[#F5F1EE] block">Pending Fulfillment</span>
+            <span className="text-[11px] text-[#F5F1EE] block">{isHi ? 'लंबित पूर्ति' : 'Pending Fulfillment'}</span>
             <span className="text-xl font-bold font-serif text-[#F5F1EE] mt-0.5 block flex items-center gap-1">
-              {pendingOrdersCount} to deliver
+              {pendingOrdersCount} {isHi ? 'डिलीवर करने शेष' : 'to deliver'}
             </span>
           </div>
 
           <div className="p-3.5 bg-white/10 backdrop-blur-xs rounded-2xl border border-white/10">
-            <span className="text-[11px] text-[#F5F1EE] block">Total Artisan Earnings</span>
+            <span className="text-[11px] text-[#F5F1EE] block">{isHi ? 'कुल कारीगर कमाई' : 'Total Artisan Earnings'}</span>
             <span className="text-xl font-bold font-serif text-white mt-0.5 block">
               ₹{totalRevenue.toLocaleString('en-IN')}
             </span>
@@ -185,14 +184,16 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold font-serif text-[#3E2723]">
-                  ✨ Product Ready in 30 Seconds
+                  {isHi ? '✨ 30 सेकंड में उत्पाद तैयार' : '✨ Product Ready in 30 Seconds'}
                 </span>
                 <span className="text-[10px] font-bold bg-[#D8962B] text-[#244238] px-2 py-0.5 rounded-full">
-                  Fast AI Mode
+                  {isHi ? 'तेज़ AI मोड' : 'Fast AI Mode'}
                 </span>
               </div>
               <p className="text-xs text-[#6D5843] mt-0.5">
-                Zero typing needed: Just upload 1 photo, AI enhances lighting and writes the complete listing in 30 seconds!
+                {isHi
+                  ? 'बिना टाइप किए: बस 1 फोटो अपलोड करें, AI रोशनी निखारेगा और 30 सेकंड में पूरी लिस्टिंग लिख देगा!'
+                  : 'Zero typing needed: Just upload 1 photo, AI enhances lighting and writes the complete listing in 30 seconds!'}
               </p>
             </div>
           </div>
@@ -202,7 +203,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
             onClick={handleStart30sReady}
             className="px-5 py-2.5 bg-[#244238] hover:bg-[#1A3129] text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-2 transition-all hover:scale-105 active:scale-95 border border-[#3E5C51] cursor-pointer shrink-0"
           >
-            <span>⚡ Start 30s Listing</span>
+            <span>{isHi ? '⚡ 30s लिस्टिंग शुरू करें' : '⚡ Start 30s Listing'}</span>
             <span className="text-xs">→</span>
           </button>
         </div>
@@ -219,7 +220,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               : 'text-[#6D5843] hover:text-[#3E2723] hover:bg-[#FAF9F7]'
           }`}
         >
-          <Truck className="w-4 h-4" /> Ordered Products & Customer Delivery Details ({myOrders.length})
+          <Truck className="w-4 h-4" /> {isHi ? `ऑर्डर किए गए उत्पाद और ग्राहक डिलीवरी विवरण (${myOrders.length})` : `Ordered Products & Customer Delivery Details (${myOrders.length})`}
         </button>
 
         <button
@@ -231,7 +232,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               : 'text-[#6D5843] hover:text-[#3E2723] hover:bg-[#FAF9F7]'
           }`}
         >
-          <Package className="w-4 h-4" /> My Product Catalog ({myProducts.length})
+          <Package className="w-4 h-4" /> {isHi ? `मेरा उत्पाद कैटलॉग (${myProducts.length})` : `My Product Catalog (${myProducts.length})`}
         </button>
 
         <button
@@ -243,7 +244,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               : 'text-[#244238] font-bold hover:bg-[#EAF2ED]'
           }`}
         >
-          <Zap className="w-4 h-4 text-[#D8962B] fill-current" /> ✨ Ready in 30 Seconds
+          <Zap className="w-4 h-4 text-[#D8962B] fill-current" /> {isHi ? '✨ 30 सेकंड में तैयार' : '✨ Ready in 30 Seconds'}
         </button>
 
         <button
@@ -255,7 +256,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               : 'text-[#6D5843] hover:text-[#3E2723] hover:bg-[#FAF9F7]'
           }`}
         >
-          <User className="w-4 h-4" /> Artisan Profile, Annual Report & Progress
+          <User className="w-4 h-4" /> {isHi ? 'कारीगर प्रोफ़ाइल, वार्षिक रिपोर्ट और प्रगति' : 'Artisan Profile, Annual Report & Progress'}
         </button>
 
         <button
@@ -267,7 +268,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
               : 'text-[#6D5843] hover:text-[#3E2723] hover:bg-[#FAF9F7]'
           }`}
         >
-          <Plus className="w-4 h-4" /> Create New Listing
+          <Plus className="w-4 h-4" /> {isHi ? 'नई लिस्टिंग बनाएँ' : 'Create New Listing'}
         </button>
 
         <button
@@ -280,7 +281,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
           }`}
         >
           <Sparkles className="w-4 h-4 text-[#D8962B]" />
-          <span>Customization Inquiries ({myCustomizations.length})</span>
+          <span>{isHi ? `कस्टमाइज़ेशन पूछताछ (${myCustomizations.length})` : `Customization Inquiries (${myCustomizations.length})`}</span>
           {pendingCustomizationsCount > 0 && (
             <span className="ml-1 px-1.5 py-0.2 bg-amber-500 text-white text-[10px] font-bold rounded-full">
               {pendingCustomizationsCount}
@@ -309,7 +310,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <h3 className="text-lg font-bold font-serif text-[#3E2723]">
-              My Handcrafted Inventory ({myProducts.length} items)
+              {isHi ? `मेरा हस्तनिर्मित इन्वेंटरी (${myProducts.length} आइटम)` : `My Handcrafted Inventory (${myProducts.length} items)`}
             </h3>
             <div className="flex items-center gap-2">
               <button
@@ -317,14 +318,14 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
                 onClick={handleStart30sReady}
                 className="px-3.5 py-2 text-xs font-bold text-[#244238] bg-[#EAF2ED] hover:bg-[#D4E8DC] border border-[#244238]/30 rounded-xl flex items-center gap-1 shadow-xs"
               >
-                <Zap className="w-3.5 h-3.5 text-[#D8962B] fill-current" /> Ready in 30s
+                <Zap className="w-3.5 h-3.5 text-[#D8962B] fill-current" /> {isHi ? '30s में तैयार' : 'Ready in 30s'}
               </button>
               <button
                 type="button"
                 onClick={handleStartAddProduct}
                 className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl flex items-center gap-1 shadow-xs"
               >
-                <Plus className="w-4 h-4" /> Add Item
+                <Plus className="w-4 h-4" /> {isHi ? 'आइटम जोड़ें' : 'Add Item'}
               </button>
             </div>
           </div>
@@ -333,10 +334,12 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
             <div className="p-12 text-center bg-white border border-[#E6D5C3] rounded-3xl space-y-4 shadow-xs">
               <span className="text-4xl">🏺</span>
               <h4 className="text-base font-bold font-serif text-[#3E2723]">
-                Your Artisan Catalog is Currently Empty (0 products)
+                {isHi ? 'आपका कारीगर कैटलॉग अभी खाली है (0 उत्पाद)' : 'Your Artisan Catalog is Currently Empty (0 products)'}
               </h4>
               <p className="text-xs text-[#8C7355] max-w-md mx-auto">
-                No products are currently listed in your store. You can quickly add handcrafted items with AI storytelling using the buttons above.
+                {isHi
+                  ? 'आपके स्टोर में अभी कोई उत्पाद सूचीबद्ध नहीं है। आप ऊपर दिए गए बटन से AI स्टोरीटेलिंग के साथ जल्दी से हस्तशिल्प जोड़ सकते हैं।'
+                  : 'No products are currently listed in your store. You can quickly add handcrafted items with AI storytelling using the buttons above.'}
               </p>
               <div className="flex items-center justify-center gap-3 pt-2">
                 <button
@@ -345,7 +348,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
                   className="px-4 py-2 text-xs font-bold text-[#244238] bg-[#EAF2ED] hover:bg-[#D4E8DC] rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Zap className="w-4 h-4 text-[#D8962B] fill-current" />
-                  <span>Ready in 30 Seconds</span>
+                  <span>{isHi ? '30 सेकंड में तैयार' : 'Ready in 30 Seconds'}</span>
                 </button>
                 <button
                   type="button"
@@ -353,7 +356,7 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
                   className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Create New Listing</span>
+                  <span>{isHi ? 'नई लिस्टिंग बनाएँ' : 'Create New Listing'}</span>
                 </button>
               </div>
             </div>
@@ -372,12 +375,12 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (window.confirm(`Permanently delete "${p.name}"? It will never reappear.`)) {
+                        if (window.confirm(isHi ? `क्या "${p.name}" को स्थायी रूप से हटाएँ? यह फिर से नहीं दिखेगा।` : `Permanently delete "${p.name}"? It will never reappear.`)) {
                           onDeleteProduct(p.id);
                         }
                       }}
                       className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-white/90 hover:bg-red-600 hover:text-white text-red-600 border border-red-200 shadow-md flex items-center justify-center transition-colors cursor-pointer"
-                      title="Permanently Delete Listing"
+                      title={isHi ? 'लिस्टिंग स्थायी रूप से हटाएँ' : 'Permanently Delete Listing'}
                     >
                       <span className="text-xs">🗑️</span>
                     </button>

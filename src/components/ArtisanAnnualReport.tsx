@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { ArtisanProfile, Product, Order, ProductReview } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { translateCategory } from '../data/translations';
 import {
   Award,
   Calendar,
@@ -29,7 +30,9 @@ interface ArtisanAnnualReportProps {
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_NAMES_HI = ['जन', 'फर', 'मार्च', 'अप्रै', 'मई', 'जून', 'जुला', 'अग', 'सितं', 'अक्टू', 'नवं', 'दिसं'];
 const QUARTER_LABELS = ['Q1 (Jan-Mar)', 'Q2 (Apr-Jun)', 'Q3 (Jul-Sep)', 'Q4 (Oct-Dec)'];
+const QUARTER_LABELS_HI = ['तिमाही 1 (जन-मार्च)', 'तिमाही 2 (अप्रै-जून)', 'तिमाही 3 (जुला-सितं)', 'तिमाही 4 (अक्टू-दिसं)'];
 
 export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
   profile,
@@ -389,18 +392,27 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
             views: p.views,
             sold: p.sold,
           })),
+          language,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setAiInsightsError(
-          data.error || 'Could not generate AI insights right now. Ensure GEMINI_API_KEY is configured.'
+          data.error ||
+            (language === 'hi'
+              ? 'अभी AI अंतर्दृष्टि उत्पन्न नहीं हो सकी। कृपया GEMINI_API_KEY सेटिंग जांचें।'
+              : 'Could not generate AI insights right now. Ensure GEMINI_API_KEY is configured.')
         );
         return;
       }
       setAiInsights(Array.isArray(data.insights) ? data.insights : []);
     } catch (err: any) {
-      setAiInsightsError(err?.message || 'Failed to fetch AI business insights.');
+      setAiInsightsError(
+        err?.message ||
+          (language === 'hi'
+            ? 'AI व्यावसायिक अंतर्दृष्टि प्राप्त करने में विफल।'
+            : 'Failed to fetch AI business insights.')
+      );
     } finally {
       setAiInsightsLoading(false);
     }
@@ -419,7 +431,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                 : 'Artisan Annual Progress & Performance Report'}
             </span>
             <span className="text-[10px] font-bold bg-[#FAF9F7] text-[#8B5E34] border border-[#E6D5C3] px-2.5 py-0.5 rounded-full">
-              Live Ledger
+              {language === 'hi' ? 'लाइव लेजर' : 'Live Ledger'}
             </span>
           </div>
           <h2 className="text-2xl font-bold font-serif text-[#3E2723] mt-1">
@@ -495,9 +507,15 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                 </span>
                 <span className="text-[10px] bg-[#E6D5C3] text-[#3E2723] font-bold px-2 py-0.5 rounded-full">
                   {analytics.deliveredOrders >= 10
-                    ? 'Master Artisan'
+                    ? language === 'hi'
+                      ? 'मास्टर कारीगर'
+                      : 'Master Artisan'
                     : analytics.myProducts.length > 0
-                    ? 'Active Guild Member'
+                    ? language === 'hi'
+                      ? 'सक्रिय गिल्ड सदस्य'
+                      : 'Active Guild Member'
+                    : language === 'hi'
+                    ? 'प्रारंभिक कारीगर'
                     : 'Onboarding Artisan'}
                 </span>
               </div>
@@ -512,7 +530,9 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           <div className="text-right">
             <span className="text-2xl font-bold font-serif text-[#E6D5C3]">{analytics.guildScore}%</span>
             <span className="text-xs text-[#F5F1EE]/80 block">
-              {analytics.deliveredOrders} delivered · {analytics.myProducts.filter((p) => p.status === 'published').length} live listings
+              {language === 'hi'
+                ? `${analytics.deliveredOrders} डिलीवर · ${analytics.myProducts.filter((p) => p.status === 'published').length} लाइव लिस्टिंग`
+                : `${analytics.deliveredOrders} delivered · ${analytics.myProducts.filter((p) => p.status === 'published').length} live listings`}
             </span>
           </div>
         </div>
@@ -525,10 +545,29 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between text-xs text-[#F5F1EE]/90 pt-1 gap-2">
-          <span>✓ {profile.experienceYears} Years Craft Experience</span>
-          <span>✓ UPI Registry: {profile.upiId || 'Not Configured'}</span>
-          <span>✓ Best Category: {analytics.bestCategory}</span>
-          <span>✓ Best Seller: {analytics.bestSellingProduct}</span>
+          <span>
+            ✓ {profile.experienceYears} {language === 'hi' ? 'वर्ष शिल्प अनुभव' : 'Years Craft Experience'}
+          </span>
+          <span>
+            ✓ {language === 'hi' ? 'UPI पंजीकरण:' : 'UPI Registry:'}{' '}
+            {profile.upiId || (language === 'hi' ? 'कॉन्फ़िगर नहीं' : 'Not Configured')}
+          </span>
+          <span>
+            ✓ {language === 'hi' ? 'शीर्ष श्रेणी:' : 'Best Category:'}{' '}
+            {analytics.bestCategory === 'No sales yet'
+              ? language === 'hi'
+                ? 'अभी कोई बिक्री नहीं'
+                : 'No sales yet'
+              : translateCategory(analytics.bestCategory, language)}
+          </span>
+          <span>
+            ✓ {language === 'hi' ? 'शीर्ष उत्पाद:' : 'Best Seller:'}{' '}
+            {analytics.bestSellingProduct === 'No sales yet'
+              ? language === 'hi'
+                ? 'अभी कोई बिक्री नहीं'
+                : 'No sales yet'
+              : analytics.bestSellingProduct}
+          </span>
         </div>
       </div>
 
@@ -541,7 +580,12 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
               {language === 'hi' ? 'सत्यापित शुद्ध आय (Verified Paid)' : 'Net Verified Paid Revenue'}
             </span>
             <span className="text-[11px] font-bold text-[#8B5E34] bg-[#FAF6F0] px-2 py-0.5 rounded-md border border-[#E6D5C3] flex items-center gap-0.5">
-              <ArrowUpRight className="w-3.5 h-3.5" /> MoM: {analytics.momGrowth}
+              <ArrowUpRight className="w-3.5 h-3.5" /> {language === 'hi' ? 'मासिक:' : 'MoM:'}{' '}
+              {analytics.momGrowth.startsWith('N/A')
+                ? language === 'hi'
+                  ? 'उपलब्ध नहीं'
+                  : analytics.momGrowth
+                : analytics.momGrowth}
             </span>
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
@@ -549,15 +593,15 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           </div>
           <div className="text-[11px] text-[#6D5843] border-t border-[#FAF9F7] pt-2 space-y-0.5">
             <p className="flex justify-between">
-              <span>Gross Active Orders:</span>
+              <span>{language === 'hi' ? 'कुल सक्रिय ऑर्डर:' : 'Gross Active Orders:'}</span>
               <strong>₹{analytics.grossOrderValue.toLocaleString('en-IN')}</strong>
             </p>
             <p className="flex justify-between">
-              <span>Pending / COD Awaiting Settlement:</span>
+              <span>{language === 'hi' ? 'लंबित / COD निपटान शेष:' : 'Pending / COD Awaiting Settlement:'}</span>
               <strong className="text-amber-700">₹{analytics.pendingCodRevenue.toLocaleString('en-IN')}</strong>
             </p>
             <p className="flex justify-between">
-              <span>Refunded:</span>
+              <span>{language === 'hi' ? 'रिफंड राशि:' : 'Refunded:'}</span>
               <strong className="text-red-700">₹{analytics.refundedAmount.toLocaleString('en-IN')}</strong>
             </p>
           </div>
@@ -574,23 +618,23 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
             {analytics.totalOrders}{' '}
             <span className="text-sm font-sans font-normal text-[#8C7355]">
-              orders ({analytics.unitsSold} units)
+              {language === 'hi' ? `ऑर्डर (${analytics.unitsSold} इकाई)` : `orders (${analytics.unitsSold} units)`}
             </span>
           </div>
           <div className="text-[11px] text-[#6D5843] border-t border-[#FAF9F7] pt-2 space-y-0.5">
             <p className="flex justify-between">
-              <span>Delivered / Completed:</span>
+              <span>{language === 'hi' ? 'डिलीवर / पूर्ण:' : 'Delivered / Completed:'}</span>
               <strong className="text-emerald-700">
                 {analytics.deliveredOrders}
                 {analytics.deliveryCompletionRate !== null ? ` (${analytics.deliveryCompletionRate}%)` : ''}
               </strong>
             </p>
             <p className="flex justify-between">
-              <span>In Progress / Pending:</span>
+              <span>{language === 'hi' ? 'प्रगति पर / लंबित:' : 'In Progress / Pending:'}</span>
               <strong className="text-amber-700">{analytics.pendingOrders}</strong>
             </p>
             <p className="flex justify-between">
-              <span>Cancelled / Refunded:</span>
+              <span>{language === 'hi' ? 'रद्द / रिफंड:' : 'Cancelled / Refunded:'}</span>
               <strong className="text-red-700">{analytics.cancelledRefundedOrders}</strong>
             </p>
           </div>
@@ -599,7 +643,9 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
         {/* Metric 3: AOV & Zero-Commission Savings */}
         <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8C7355] font-medium">Average Order Value (AOV)</span>
+            <span className="text-xs text-[#8C7355] font-medium">
+              {language === 'hi' ? 'औसत ऑर्डर मूल्य (AOV)' : 'Average Order Value (AOV)'}
+            </span>
             <ShieldCheck className="w-4 h-4 text-[#8B5E34]" />
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
@@ -607,11 +653,17 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           </div>
           <div className="text-[11px] text-[#6D5843] border-t border-[#FAF9F7] pt-2 space-y-0.5">
             <p className="flex justify-between">
-              <span>QoQ Revenue Growth:</span>
-              <strong>{analytics.qoqGrowth}</strong>
+              <span>{language === 'hi' ? 'तिमाही राजस्व वृद्धि:' : 'QoQ Revenue Growth:'}</span>
+              <strong>
+                {analytics.qoqGrowth.startsWith('N/A')
+                  ? language === 'hi'
+                    ? 'उपलब्ध नहीं'
+                    : analytics.qoqGrowth
+                  : analytics.qoqGrowth}
+              </strong>
             </p>
             <p className="flex justify-between">
-              <span>0% Fee Saved (vs 18%):</span>
+              <span>{language === 'hi' ? '0% शुल्क बचत (बनाम 18%):' : '0% Fee Saved (vs 18%):'}</span>
               <strong className="text-emerald-700">₹{analytics.zeroCommissionSaved.toLocaleString('en-IN')}</strong>
             </p>
           </div>
@@ -632,13 +684,17 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                 <span className="text-sm font-sans font-normal text-[#8C7355]">/ 5.0</span>
               </>
             ) : (
-              <span className="text-xl text-[#8C7355]">No reviews yet</span>
+              <span className="text-xl text-[#8C7355]">
+                {language === 'hi' ? 'अभी कोई समीक्षा नहीं' : 'No reviews yet'}
+              </span>
             )}
           </div>
           <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5 text-[#8B5E34]" />
             <span>
-              {analytics.reviewsCount} verified purchase review{analytics.reviewsCount === 1 ? '' : 's'}
+              {language === 'hi'
+                ? `${analytics.reviewsCount} सत्यापित खरीदार समीक्षाएँ`
+                : `${analytics.reviewsCount} verified purchase review${analytics.reviewsCount === 1 ? '' : 's'}`}
             </span>
           </p>
         </div>
@@ -646,17 +702,25 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
         {/* Metric 5: Views & Conversion Rate */}
         <div className="p-5 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-[#8C7355] font-medium">Catalog Views & Conversion</span>
+            <span className="text-xs text-[#8C7355] font-medium">
+              {language === 'hi' ? 'कैटलॉग व्यूज़ व रूपांतरण' : 'Catalog Views & Conversion'}
+            </span>
             <Eye className="w-4 h-4 text-[#8B5E34]" />
           </div>
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
             {analytics.totalProductViews.toLocaleString('en-IN')}{' '}
-            <span className="text-sm font-sans font-normal text-[#8C7355]">views</span>
+            <span className="text-sm font-sans font-normal text-[#8C7355]">
+              {language === 'hi' ? 'व्यूज़' : 'views'}
+            </span>
           </div>
           <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 flex items-center justify-between">
-            <span>View-to-Order Conversion:</span>
+            <span>{language === 'hi' ? 'व्यू-से-ऑर्डर रूपांतरण:' : 'View-to-Order Conversion:'}</span>
             <strong className="text-[#3E2723]">
-              {analytics.conversionRate !== null ? `${analytics.conversionRate}%` : 'N/A'}
+              {analytics.conversionRate !== null
+                ? `${analytics.conversionRate}%`
+                : language === 'hi'
+                ? 'उपलब्ध नहीं'
+                : 'N/A'}
             </strong>
           </p>
         </div>
@@ -672,12 +736,14 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           <div className="text-3xl font-bold font-serif text-[#3E2723]">
             {analytics.statesList.length}{' '}
             <span className="text-sm font-sans font-normal text-[#8C7355]">
-              {analytics.statesList.length === 1 ? 'State' : 'States'}
+              {language === 'hi' ? 'राज्य' : analytics.statesList.length === 1 ? 'State' : 'States'}
             </span>
           </div>
           <p className="text-[11px] text-[#8C7355] border-t border-[#FAF9F7] pt-2 truncate">
             {analytics.statesList.length > 0
               ? analytics.statesList.join(', ')
+              : language === 'hi'
+              ? 'इस वर्ष अभी तक कोई शिपमेंट गंतव्य दर्ज नहीं हुआ'
               : 'No shipped destinations recorded for this year yet'}
           </p>
         </div>
@@ -712,7 +778,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                     : 'text-[#6D5843] hover:text-[#3E2723]'
                 }`}
               >
-                Monthly (Jan–Dec)
+                {language === 'hi' ? 'मासिक (जन–दिसं)' : 'Monthly (Jan–Dec)'}
               </button>
               <button
                 type="button"
@@ -723,7 +789,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                     : 'text-[#6D5843] hover:text-[#3E2723]'
                 }`}
               >
-                Quarterly (Q1–Q4)
+                {language === 'hi' ? 'त्रैमासिक (Q1–Q4)' : 'Quarterly (Q1–Q4)'}
               </button>
             </div>
 
@@ -738,7 +804,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
               ) : (
                 <Sparkles className="w-3.5 h-3.5" />
               )}
-              <span>Generate AI Insights</span>
+              <span>{language === 'hi' ? 'AI व्यावसायिक सुझाव पाएं' : 'Generate AI Insights'}</span>
             </button>
           </div>
         </div>
@@ -753,7 +819,10 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
         {aiInsights && aiInsights.length > 0 && (
           <div className="p-4 bg-[#FAF6F0] border border-[#E6D5C3] rounded-2xl space-y-2">
             <h4 className="text-xs font-bold text-[#8B5E34] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" /> AI Business Insights (Based on Your {selectedYear} Metrics)
+              <Sparkles className="w-3.5 h-3.5" />{' '}
+              {language === 'hi'
+                ? `AI व्यावसायिक अंतर्दृष्टि (${selectedYear} के आंकड़ों पर आधारित)`
+                : `AI Business Insights (Based on Your ${selectedYear} Metrics)`}
             </h4>
             <ul className="space-y-1.5 text-xs text-[#3E2723]">
               {aiInsights.map((tip, idx) => (
@@ -771,10 +840,14 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
           <div className="p-10 text-center bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-2">
             <Clock className="w-8 h-8 mx-auto text-[#8B5E34]/50" />
             <h4 className="text-sm font-bold font-serif text-[#3E2723]">
-              0 orders recorded in {selectedYear}
+              {language === 'hi'
+                ? `${selectedYear} में 0 ऑर्डर दर्ज हुए`
+                : `0 orders recorded in ${selectedYear}`}
             </h4>
             <p className="text-xs text-[#8C7355] max-w-md mx-auto">
-              Once customers place orders for your handcrafted items in {selectedYear}, monthly and quarterly revenue progression bars will automatically appear here.
+              {language === 'hi'
+                ? `जब ग्राहक ${selectedYear} में आपके हस्तनिर्मित उत्पाद ऑर्डर करेंगे, तो मासिक और त्रैमासिक आय चार्ट स्वतः यहाँ दिखेंगे।`
+                : `Once customers place orders for your handcrafted items in ${selectedYear}, monthly and quarterly revenue progression bars will automatically appear here.`}
             </p>
           </div>
         ) : (
@@ -783,14 +856,22 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
             <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6D5843]">
                 <span className="font-bold text-[#3E2723]">
-                  {progressionMode === 'monthly' ? 'Monthly Revenue Bar Chart' : 'Quarterly Revenue Bar Chart'}
+                  {progressionMode === 'monthly'
+                    ? language === 'hi'
+                      ? 'मासिक राजस्व बार चार्ट'
+                      : 'Monthly Revenue Bar Chart'
+                    : language === 'hi'
+                    ? 'त्रैमासिक राजस्व बार चार्ट'
+                    : 'Quarterly Revenue Bar Chart'}
                 </span>
                 <div className="flex items-center gap-4">
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#8B5E34]" /> Verified Paid
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#8B5E34]" />{' '}
+                    {language === 'hi' ? 'सत्यापित भुगतान' : 'Verified Paid'}
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#D8962B]" /> Pending / COD
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#D8962B]" />{' '}
+                    {language === 'hi' ? 'लंबित / COD' : 'Pending / COD'}
                   </span>
                 </div>
               </div>
@@ -800,14 +881,24 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                   progressionMode === 'monthly' ? 'grid-cols-12' : 'grid-cols-4'
                 }`}
               >
-                {activeRows.map((row) => {
+                {activeRows.map((row, idx) => {
                   const paidPct = Math.round((row.paid / maxBarValue) * 100);
                   const pendingPct = Math.round((row.pending / maxBarValue) * 100);
+                  const displayLabel =
+                    language === 'hi'
+                      ? progressionMode === 'monthly'
+                        ? MONTH_NAMES_HI[idx] || row.label
+                        : QUARTER_LABELS_HI[idx] || row.label
+                      : row.label;
                   return (
                     <div
                       key={row.label}
                       className="flex flex-col items-center justify-end h-full gap-1 group"
-                      title={`${row.label}: Verified Paid ₹${row.paid.toLocaleString('en-IN')} | Pending/COD ₹${row.pending.toLocaleString('en-IN')} | ${row.orders} orders`}
+                      title={
+                        language === 'hi'
+                          ? `${displayLabel}: सत्यापित भुगतान ₹${row.paid.toLocaleString('en-IN')} | लंबित/COD ₹${row.pending.toLocaleString('en-IN')} | ${row.orders} ऑर्डर`
+                          : `${row.label}: Verified Paid ₹${row.paid.toLocaleString('en-IN')} | Pending/COD ₹${row.pending.toLocaleString('en-IN')} | ${row.orders} orders`
+                      }
                     >
                       <span className="text-[9px] font-bold text-[#3E2723] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
                         ₹{row.gross.toLocaleString('en-IN')}
@@ -827,7 +918,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                         )}
                       </div>
                       <span className="text-[10px] font-semibold text-[#6D5843] truncate max-w-full">
-                        {progressionMode === 'monthly' ? row.label : row.label.split(' ')[0]}
+                        {progressionMode === 'monthly' ? displayLabel : displayLabel.split(' ')[0]}
                       </span>
                     </div>
                   );
@@ -840,41 +931,49 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="border-b border-[#E6D5C3] text-[#8C7355] uppercase text-[10px]">
-                    <th className="pb-3 font-bold">Period</th>
-                    <th className="pb-3 font-bold">Orders</th>
-                    <th className="pb-3 font-bold">Units</th>
-                    <th className="pb-3 font-bold">Verified Paid</th>
-                    <th className="pb-3 font-bold">Pending / COD</th>
-                    <th className="pb-3 font-bold">Refunded</th>
-                    <th className="pb-3 font-bold">Top Product</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'अवधि' : 'Period'}</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'ऑर्डर' : 'Orders'}</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'इकाई' : 'Units'}</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'सत्यापित भुगतान' : 'Verified Paid'}</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'लंबित / COD' : 'Pending / COD'}</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'रिफंड' : 'Refunded'}</th>
+                    <th className="pb-3 font-bold">{language === 'hi' ? 'शीर्ष उत्पाद' : 'Top Product'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E6D5C3]">
-                  {activeRows.map((row) => (
-                    <tr key={row.label} className="hover:bg-[#FAF9F7]/70 transition-colors">
-                      <td className="py-3 font-bold text-[#3E2723]">{row.label}</td>
-                      <td className="py-3 text-[#3E2723]">{row.orders}</td>
-                      <td className="py-3 text-[#6D5843]">{row.units}</td>
-                      <td className="py-3 font-bold font-serif text-[#8B5E34]">
-                        ₹{row.paid.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3 text-amber-700 font-semibold">
-                        ₹{row.pending.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3 text-red-700">
-                        ₹{row.refunded.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3 text-[#3E2723]">
-                        {row.topProduct !== '—' ? (
-                          <span className="bg-[#F5F1EE] text-[#8B5E34] font-medium px-2 py-0.5 rounded-md border border-[#E6D5C3]">
-                            {row.topProduct}
-                          </span>
-                        ) : (
-                          <span className="text-[#A68B6D]">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {activeRows.map((row, idx) => {
+                    const displayLabel =
+                      language === 'hi'
+                        ? progressionMode === 'monthly'
+                          ? MONTH_NAMES_HI[idx] || row.label
+                          : QUARTER_LABELS_HI[idx] || row.label
+                        : row.label;
+                    return (
+                      <tr key={row.label} className="hover:bg-[#FAF9F7]/70 transition-colors">
+                        <td className="py-3 font-bold text-[#3E2723]">{displayLabel}</td>
+                        <td className="py-3 text-[#3E2723]">{row.orders}</td>
+                        <td className="py-3 text-[#6D5843]">{row.units}</td>
+                        <td className="py-3 font-bold font-serif text-[#8B5E34]">
+                          ₹{row.paid.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 text-amber-700 font-semibold">
+                          ₹{row.pending.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 text-red-700">
+                          ₹{row.refunded.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 text-[#3E2723]">
+                          {row.topProduct !== '—' ? (
+                            <span className="bg-[#F5F1EE] text-[#8B5E34] font-medium px-2 py-0.5 rounded-md border border-[#E6D5C3]">
+                              {row.topProduct}
+                            </span>
+                          ) : (
+                            <span className="text-[#A68B6D]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -895,10 +994,16 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
               ₹
             </span>
             <div>
-              <h4 className="font-bold text-[#3E2723]">Direct UPI Zero-Commission Registry</h4>
+              <h4 className="font-bold text-[#3E2723]">
+                {language === 'hi' ? 'प्रत्यक्ष UPI शून्य-कमीशन रजिस्ट्री' : 'Direct UPI Zero-Commission Registry'}
+              </h4>
               <p className="text-[11px] text-[#8C7355] mt-0.5">
                 {profile.upiId
-                  ? `Active VPA: ${profile.upiId} · ₹${analytics.zeroCommissionSaved.toLocaleString('en-IN')} saved vs 18% marketplace cut.`
+                  ? language === 'hi'
+                    ? `सक्रिय VPA: ${profile.upiId} · 18% बाज़ार शुल्क की तुलना में ₹${analytics.zeroCommissionSaved.toLocaleString('en-IN')} की बचत।`
+                    : `Active VPA: ${profile.upiId} · ₹${analytics.zeroCommissionSaved.toLocaleString('en-IN')} saved vs 18% marketplace cut.`
+                  : language === 'hi'
+                  ? 'ग्राहकों से सीधे QR भुगतान पाने के लिए कारीगर प्रोफ़ाइल में अपना UPI VPA जोड़ें।'
                   : 'Add your UPI VPA in Artisan Profile Details to enable direct buyer QR payments.'}
               </p>
             </div>
@@ -909,9 +1014,13 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
               ★
             </span>
             <div>
-              <h4 className="font-bold text-[#3E2723]">Catalog & Fulfillment Track Record</h4>
+              <h4 className="font-bold text-[#3E2723]">
+                {language === 'hi' ? 'कैटलॉग एवं डिलीवरी रिकॉर्ड' : 'Catalog & Fulfillment Track Record'}
+              </h4>
               <p className="text-[11px] text-[#8C7355] mt-0.5">
-                {analytics.myProducts.length} products listed · {analytics.deliveredOrders} orders delivered across {analytics.statesList.length} state{analytics.statesList.length === 1 ? '' : 's'}.
+                {language === 'hi'
+                  ? `${analytics.myProducts.length} उत्पाद सूचीबद्ध · ${analytics.statesList.length} राज्यों में ${analytics.deliveredOrders} ऑर्डर डिलीवर किए गए।`
+                  : `${analytics.myProducts.length} products listed · ${analytics.deliveredOrders} orders delivered across ${analytics.statesList.length} state${analytics.statesList.length === 1 ? '' : 's'}.`}
               </p>
             </div>
           </div>
@@ -935,28 +1044,46 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                 🏛️
               </div>
               <span className="text-[11px] uppercase tracking-widest font-bold text-[#8B5E34] block">
-                KalaKriti Master Craftsman Guild Registry
+                {language === 'hi' ? 'कलाकृति मास्टर शिल्पकार गिल्ड रजिस्ट्री' : 'KalaKriti Master Craftsman Guild Registry'}
               </span>
               <h2 className="text-2xl font-bold font-serif text-[#3E2723]">
-                Certificate of Craftsmanship & Ledger Summary
+                {language === 'hi' ? 'शिल्प कौशल एवं आय सारांश प्रमाणपत्र' : 'Certificate of Craftsmanship & Ledger Summary'}
               </h2>
               <p className="text-xs text-[#8C7355]">
-                Verified Platform Summary · Year {selectedYear}
+                {language === 'hi'
+                  ? `सत्यापित प्लेटफ़ॉर्म सारांश · वर्ष ${selectedYear}`
+                  : `Verified Platform Summary · Year ${selectedYear}`}
               </p>
             </div>
 
             <div className="text-center space-y-4 py-2">
-              <p className="text-xs text-[#8C7355]">This certifies that</p>
+              <p className="text-xs text-[#8C7355]">
+                {language === 'hi' ? 'यह प्रमाणित किया जाता है कि' : 'This certifies that'}
+              </p>
               <h3 className="text-3xl font-bold font-serif text-[#8B5E34]">{profile.name}</h3>
               <p className="text-xs text-[#3E2723] max-w-lg mx-auto leading-relaxed">
-                practices <strong>{profile.craft}</strong> with{' '}
-                <strong>{profile.experienceYears} Years of Experience</strong> in {profile.location}. In{' '}
-                {selectedYear}, recorded <strong>{analytics.deliveredOrders} delivered orders</strong>{' '}
-                (out of {analytics.activeOrdersCount} active orders) with verified paid revenue of{' '}
-                <strong>₹{analytics.netEarnedRevenue.toLocaleString('en-IN')}</strong>
-                {analytics.avgRating !== null
-                  ? ` and a ${analytics.avgRating.toFixed(1)}/5.0 rating from ${analytics.reviewsCount} verified reviews.`
-                  : '.'}
+                {language === 'hi' ? (
+                  <>
+                    {profile.location} में <strong>{profile.experienceYears} वर्षों के अनुभव</strong> के साथ{' '}
+                    <strong>{profile.craft}</strong> शिल्प का निर्माण करते हैं। वर्ष {selectedYear} में{' '}
+                    <strong>{analytics.deliveredOrders} डिलीवर ऑर्डर</strong> ({analytics.activeOrdersCount} सक्रिय ऑर्डर में से) व{' '}
+                    <strong>₹{analytics.netEarnedRevenue.toLocaleString('en-IN')}</strong> का सत्यापित भुगतान राजस्व दर्ज किया गया
+                    {analytics.avgRating !== null
+                      ? ` तथा ${analytics.reviewsCount} सत्यापित समीक्षाओं से ${analytics.avgRating.toFixed(1)}/5.0 रेटिंग प्राप्त हुई।`
+                      : '।'}
+                  </>
+                ) : (
+                  <>
+                    practices <strong>{profile.craft}</strong> with{' '}
+                    <strong>{profile.experienceYears} Years of Experience</strong> in {profile.location}. In{' '}
+                    {selectedYear}, recorded <strong>{analytics.deliveredOrders} delivered orders</strong>{' '}
+                    (out of {analytics.activeOrdersCount} active orders) with verified paid revenue of{' '}
+                    <strong>₹{analytics.netEarnedRevenue.toLocaleString('en-IN')}</strong>
+                    {analytics.avgRating !== null
+                      ? ` and a ${analytics.avgRating.toFixed(1)}/5.0 rating from ${analytics.reviewsCount} verified reviews.`
+                      : '.'}
+                  </>
+                )}
               </p>
             </div>
 
@@ -966,7 +1093,7 @@ export const ArtisanAnnualReport: React.FC<ArtisanAnnualReportProps> = ({
                 onClick={() => window.print()}
                 className="px-5 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl flex items-center gap-1.5 shadow-xs"
               >
-                <Printer className="w-4 h-4" /> Print Certificate
+                <Printer className="w-4 h-4" /> {language === 'hi' ? 'प्रमाणपत्र प्रिंट करें' : 'Print Certificate'}
               </button>
             </div>
           </div>

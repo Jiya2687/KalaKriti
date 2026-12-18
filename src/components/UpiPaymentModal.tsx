@@ -196,7 +196,12 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
       await onPaymentSuccess(utr);
       safeClearUpiStorage();
     } catch (err: any) {
-      setError(err?.message || 'Unable to submit UTR reference. Please check and retry.');
+      setError(
+        err?.message ||
+          (language === 'hi'
+            ? 'UTR संदर्भ सबमिट करने में असमर्थ। कृपया जांचें और पुनः प्रयास करें।'
+            : 'Unable to submit UTR reference. Please check and retry.')
+      );
     } finally {
       setIsVerifying(false);
     }
@@ -239,7 +244,7 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
             type="button"
             onClick={handleExit}
             disabled={isVerifying}
-            aria-label="Exit QR section"
+            aria-label={language === 'hi' ? 'QR अनुभाग बंद करें' : 'Exit QR section'}
             className="text-[#8C7355] hover:text-[#3E2723] p-1.5 rounded-lg hover:bg-black/5 transition-colors cursor-pointer disabled:opacity-40"
           >
             <X className="w-5 h-5" />
@@ -284,7 +289,10 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
                 <span className="font-semibold">
-                  {qrErrorMessage || 'QR code refresh was interrupted. You can retry or pay directly to the UPI ID.'}
+                  {qrErrorMessage ||
+                    (language === 'hi'
+                      ? 'QR कोड रीफ्रेश बाधित हुआ। आप पुनः प्रयास कर सकते हैं या सीधे UPI ID पर भुगतान करें।'
+                      : 'QR code refresh was interrupted. You can retry or pay directly to the UPI ID.')}
                 </span>
               </div>
               <div className="flex gap-2 pl-6">
@@ -293,7 +301,7 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
                   onClick={handleGenerateOrRefreshQr}
                   className="px-3 py-1 bg-[#8B5E34] text-white font-bold rounded-lg hover:bg-[#734B26] transition-colors cursor-pointer"
                 >
-                  Retry QR Generation
+                  {language === 'hi' ? 'QR पुनः बनाएं' : 'Retry QR Generation'}
                 </button>
               </div>
             </div>
@@ -304,7 +312,9 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
             {qrState === 'generating' ? (
               <div className="w-40 h-40 flex flex-col items-center justify-center space-y-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3]">
                 <RefreshCw className="w-8 h-8 text-[#8B5E34] animate-spin" />
-                <span className="text-xs font-semibold text-[#8C7355]">Generating dynamic QR...</span>
+                <span className="text-xs font-semibold text-[#8C7355]">
+                  {language === 'hi' ? 'डायनामिक QR बन रहा है...' : 'Generating dynamic QR...'}
+                </span>
               </div>
             ) : (
               <div key={qrKey} className="relative p-3 bg-white border border-[#E6D5C3] rounded-xl shadow-xs">
@@ -344,14 +354,16 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
                 type="button"
                 onClick={handleCopyUpi}
                 className="p-1.5 text-[#8C7355] hover:text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-lg transition-colors cursor-pointer"
-                title="Copy UPI ID"
+                title={language === 'hi' ? 'UPI ID कॉपी करें' : 'Copy UPI ID'}
               >
                 {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
 
             <div className="flex items-center justify-between w-full mt-2 pt-2 border-t border-[#E6D5C3]/60 text-[11px] text-[#8C7355]">
-              <span>Works with GPay, PhonePe, Paytm, BHIM</span>
+              <span>
+                {language === 'hi' ? 'GPay, PhonePe, Paytm, BHIM पर मान्य' : 'Works with GPay, PhonePe, Paytm, BHIM'}
+              </span>
               <button
                 type="button"
                 disabled={qrState === 'generating'}
@@ -359,7 +371,7 @@ export const UpiPaymentModal: React.FC<UpiPaymentModalProps> = ({
                 className="font-bold text-[#8B5E34] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3 h-3 ${qrState === 'generating' ? 'animate-spin' : ''}`} />
-                <span>Refresh QR</span>
+                <span>{language === 'hi' ? 'QR रीफ्रेश करें' : 'Refresh QR'}</span>
               </button>
             </div>
           </div>

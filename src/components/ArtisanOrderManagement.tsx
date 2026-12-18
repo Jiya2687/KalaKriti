@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Order, OrderStatus, ArtisanProfile, Product, AiFulfillmentMeta } from '../types';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  translateOrderStatus,
+  translatePaymentStatus,
+  translatePaymentMethod,
+  translateCourierPartner,
+  translateCategory,
+  translatePriority,
+  translateDelayRisk,
+} from '../data/translations';
 import {
   Package,
   Truck,
@@ -37,6 +47,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
   onUpdateOrderStatus,
   onViewProduct,
 }) => {
+  const { language } = useLanguage();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('All');
   const [sortByPriority, setSortByPriority] = useState<boolean>(true);
@@ -111,7 +122,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
     fetch('/api/gemini/order-intelligence', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orders: activeToScore.slice(0, 15) }),
+      body: JSON.stringify({ orders: activeToScore.slice(0, 15), language }),
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -209,13 +220,17 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs">
         <div>
           <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34]">
-            Artisan Order Fulfillment, AI Prioritization & Dispatch
+            {language === 'hi'
+              ? 'कारीगर ऑर्डर पूर्ति, AI प्राथमिकता व प्रेषण'
+              : 'Artisan Order Fulfillment, AI Prioritization & Dispatch'}
           </span>
           <h2 className="text-2xl font-bold font-serif text-[#3E2723] mt-1">
-            Customer Orders & Delivery Details
+            {language === 'hi' ? 'ग्राहक ऑर्डर एवं डिलीवरी विवरण' : 'Customer Orders & Delivery Details'}
           </h2>
           <p className="text-xs text-[#8C7355]">
-            View permanent KK-2026 Order IDs, AI preparation estimates, customer delivery details, and manual dispatch status updates.
+            {language === 'hi'
+              ? 'स्थायी KK-2026 ऑर्डर ID, AI तैयारी समय अनुमान, ग्राहक पता और मैनुअल डिस्पैच अपडेट देखें।'
+              : 'View permanent KK-2026 Order IDs, AI preparation estimates, customer delivery details, and manual dispatch status updates.'}
           </p>
         </div>
 
@@ -230,33 +245,41 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
             }`}
           >
             <ArrowUpDown className="w-3.5 h-3.5" />
-            <span>{sortByPriority ? 'AI Priority Sorted' : 'Sort by AI Priority'}</span>
+            <span>
+              {sortByPriority
+                ? language === 'hi'
+                  ? 'AI प्राथमिकता अनुसार क्रमबद्ध'
+                  : 'AI Priority Sorted'
+                : language === 'hi'
+                ? 'AI प्राथमिकता से क्रमबद्ध करें'
+                : 'Sort by AI Priority'}
+            </span>
           </button>
 
           {/* Status Filter Tabs */}
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs font-semibold">
             {[
-              'All',
-              'Needs Confirmation',
-              'Auto-Accepted',
-              'Preparing',
-              'Availability Issue',
-              'Dispatched',
-              'Delivered',
-              'Returns/Exchanges',
-              'Cancelled',
-            ].map((status) => (
+              { key: 'All', hi: 'सभी' },
+              { key: 'Needs Confirmation', hi: 'पुष्टि लंबित' },
+              { key: 'Auto-Accepted', hi: 'स्वतः स्वीकृत' },
+              { key: 'Preparing', hi: 'तैयारी जारी' },
+              { key: 'Availability Issue', hi: 'उपलब्धता समस्या' },
+              { key: 'Dispatched', hi: 'रवाना' },
+              { key: 'Delivered', hi: 'डिलीवर' },
+              { key: 'Returns/Exchanges', hi: 'वापसी/एक्सचेंज' },
+              { key: 'Cancelled', hi: 'रद्द' },
+            ].map((item) => (
               <button
-                key={status}
+                key={item.key}
                 type="button"
-                onClick={() => setFilterStatus(status)}
+                onClick={() => setFilterStatus(item.key)}
                 className={`px-3 py-1.5 rounded-xl transition-all ${
-                  filterStatus === status
+                  filterStatus === item.key
                     ? 'bg-[#8B5E34] text-white shadow-xs'
                     : 'text-[#8C7355] hover:text-[#3E2723] hover:bg-[#F5F1EE]'
                 }`}
               >
-                {status}
+                {language === 'hi' ? item.hi : item.key}
               </button>
             ))}
           </div>
@@ -273,7 +296,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
               onChange={(e) => syncAutomationSettings({ autoAcceptOrders: e.target.checked })}
               className="accent-[#8B5E34] w-4 h-4 cursor-pointer"
             />
-            <span>Auto-Accept Eligible Orders</span>
+            <span>{language === 'hi' ? 'योग्य ऑर्डर स्वतः स्वीकार करें' : 'Auto-Accept Eligible Orders'}</span>
           </label>
 
           <label className="flex items-center gap-2 cursor-pointer font-semibold text-[#3E2723]">
@@ -284,12 +307,16 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
               className="accent-red-700 w-4 h-4 cursor-pointer"
             />
             <span className={ordersPaused ? 'text-red-700 font-bold' : ''}>
-              Pause Order Acceptance {ordersPaused ? '(Paused)' : ''}
+              {language === 'hi'
+                ? `ऑर्डर स्वीकृति रोकें ${ordersPaused ? '(रुका हुआ)' : ''}`
+                : `Pause Order Acceptance ${ordersPaused ? '(Paused)' : ''}`}
             </span>
           </label>
 
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-[#6D5843]">Made-to-Order Capacity:</span>
+            <span className="font-semibold text-[#6D5843]">
+              {language === 'hi' ? 'मेड-टू-ऑर्डर क्षमता:' : 'Made-to-Order Capacity:'}
+            </span>
             <input
               type="number"
               min={0}
@@ -307,21 +334,27 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
               onClick={() => syncAutomationSettings({ productionCapacity: capacityInput })}
               className="px-2.5 py-1 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-lg font-bold text-[#8B5E34] cursor-pointer"
             >
-              Save
+              {language === 'hi' ? 'सहेजें' : 'Save'}
             </button>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="px-2.5 py-1 rounded-full bg-[#FAF6F0] border border-[#E6D5C3] font-bold text-[#3E2723]">
-            Reserved Stock: {totalReservedUnits} units
+            {language === 'hi'
+              ? `आरक्षित स्टॉक: ${totalReservedUnits} इकाई`
+              : `Reserved Stock: ${totalReservedUnits} units`}
           </span>
           <span className="px-2.5 py-1 rounded-full bg-[#FAF6F0] border border-[#E6D5C3] font-bold text-[#3E2723]">
-            Pending Production: {pendingProductionOrdersCount}/{profile.productionCapacity ?? capacityInput}
+            {language === 'hi'
+              ? `लंबित निर्माण: ${pendingProductionOrdersCount}/${profile.productionCapacity ?? capacityInput}`
+              : `Pending Production: ${pendingProductionOrdersCount}/${profile.productionCapacity ?? capacityInput}`}
           </span>
           {lowStockProducts.length > 0 && (
             <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 font-bold text-amber-900">
-              ⚠️ {lowStockProducts.length} Low-Stock Listing{lowStockProducts.length === 1 ? '' : 's'}
+              {language === 'hi'
+                ? `⚠️ ${lowStockProducts.length} कम स्टॉक उत्पाद`
+                : `⚠️ ${lowStockProducts.length} Low-Stock Listing${lowStockProducts.length === 1 ? '' : 's'}`}
             </span>
           )}
         </div>
@@ -331,7 +364,15 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
       <div className="p-3.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs text-[#6D5843] flex items-center gap-2">
         <Info className="w-4 h-4 text-[#8B5E34] shrink-0" />
         <span>
-          <strong>Manual Courier Updates Active:</strong> Live external courier API integration is not configured — please update dispatch, waybill, and delivery statuses manually when handing parcels to your courier partner.
+          {language === 'hi' ? (
+            <>
+              <strong>मैनुअल कूरियर अपडेट सक्रिय:</strong> लाइव बाहरी कूरियर API एकीकृत नहीं है — कृपया कूरियर पार्टनर को पार्सल सौंपते समय डिस्पैच, वेबिल और डिलीवरी स्थिति मैन्युअल रूप से अपडेट करें।
+            </>
+          ) : (
+            <>
+              <strong>Manual Courier Updates Active:</strong> Live external courier API integration is not configured — please update dispatch, waybill, and delivery statuses manually when handing parcels to your courier partner.
+            </>
+          )}
         </span>
       </div>
 
@@ -339,9 +380,13 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
       {filteredOrders.length === 0 ? (
         <div className="p-12 text-center bg-white border border-[#E6D5C3] rounded-3xl space-y-3">
           <Package className="w-12 h-12 text-[#A68B6D] mx-auto opacity-70" />
-          <h3 className="text-lg font-bold font-serif text-[#3E2723]">No Customer Orders Found</h3>
+          <h3 className="text-lg font-bold font-serif text-[#3E2723]">
+            {language === 'hi' ? 'कोई ग्राहक ऑर्डर नहीं मिला' : 'No Customer Orders Found'}
+          </h3>
           <p className="text-xs text-[#8C7355] max-w-md mx-auto">
-            When a customer purchases one of your handmade products or requests a return/exchange, it will appear here immediately.
+            {language === 'hi'
+              ? 'जब कोई ग्राहक आपका हस्तनिर्मित उत्पाद खरीदेगा या वापसी/एक्सचेंज का अनुरोध करेगा, तो वह तुरंत यहाँ दिखाई देगा।'
+              : 'When a customer purchases one of your handmade products or requests a return/exchange, it will appear here immediately.'}
           </p>
         </div>
       ) : (
@@ -367,7 +412,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm text-[#3E2723]">
-                          Order {order.orderCode || `#${order.trackingId}`}
+                          {language === 'hi' ? 'ऑर्डर' : 'Order'} {order.orderCode || `#${order.trackingId}`}
                         </span>
                         <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                           order.status === 'Cancelled' || order.status === 'Availability Issue'
@@ -382,18 +427,22 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                             ? 'bg-[#F5F1EE] text-[#8B5E34] border border-[#E6D5C3]'
                             : 'bg-[#FAF9F7] text-[#8B5E34] border border-[#E6D5C3]'
                         }`}>
-                          {order.status}
+                          {translateOrderStatus(order.status, language)}
                         </span>
                         {order.autoAccepted && (
                           <span
                             title={
                               order.autoAcceptedAt
-                                ? `Auto-accepted at ${new Date(order.autoAcceptedAt).toLocaleString('en-IN')}`
+                                ? language === 'hi'
+                                  ? `${new Date(order.autoAcceptedAt).toLocaleString('hi-IN')} पर स्वतः स्वीकृत`
+                                  : `Auto-accepted at ${new Date(order.autoAcceptedAt).toLocaleString('en-IN')}`
+                                : language === 'hi'
+                                ? 'उपलब्धता नियमों द्वारा स्वतः पुष्ट'
                                 : 'Automatically confirmed by availability rules'
                             }
                             className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1"
                           >
-                            <Sparkles className="w-3 h-3" /> AI Auto-Accepted
+                            <Sparkles className="w-3 h-3" /> {language === 'hi' ? 'AI स्वतः स्वीकृत' : 'AI Auto-Accepted'}
                           </span>
                         )}
                         {aiMeta && order.status !== 'Delivered' && order.status !== 'Cancelled' && order.status !== 'Availability Issue' && (
@@ -406,13 +455,18 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                                 : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             }`}
                           >
-                            <Sparkles className="w-3 h-3" /> {aiMeta.priority} Priority
+                            <Sparkles className="w-3 h-3" />{' '}
+                            {language === 'hi'
+                              ? `प्राथमिकता: ${translatePriority(aiMeta.priority, language)}`
+                              : `${aiMeta.priority} Priority`}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-[#8C7355] mt-0.5">
-                        Tracking: <span className="font-mono font-semibold text-[#3E2723]">{order.trackingId}</span> · Received:{' '}
-                        {new Date(order.createdAt).toLocaleDateString('en-IN', {
+                        {language === 'hi' ? 'ट्रैकिंग:' : 'Tracking:'}{' '}
+                        <span className="font-mono font-semibold text-[#3E2723]">{order.trackingId}</span> ·{' '}
+                        {language === 'hi' ? 'प्राप्त:' : 'Received:'}{' '}
+                        {new Date(order.createdAt).toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', {
                           day: 'numeric',
                           month: 'short',
                           year: 'numeric',
@@ -433,7 +487,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           : 'bg-[#F5F1EE] text-[#8B5E34] border-[#E6D5C3]'
                       }`}
                     >
-                      {order.paymentMethod}: {order.paymentStatus}
+                      {translatePaymentMethod(order.paymentMethod, language)}: {translatePaymentStatus(order.paymentStatus, language)}
                     </span>
                     <span className="text-base font-bold font-serif text-[#8B5E34]">
                       ₹{order.totalAmount.toLocaleString('en-IN')}
@@ -447,7 +501,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                     <div className="flex items-center gap-2 text-[#3E2723]">
                       <Sparkles className="w-4 h-4 text-[#8B5E34] shrink-0" />
                       <span>
-                        <strong>Est. Prep Time:</strong> {aiMeta.estimatedPrepText}
+                        <strong>{language === 'hi' ? 'अनुमानित तैयारी समय:' : 'Est. Prep Time:'}</strong> {aiMeta.estimatedPrepText}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -460,7 +514,9 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                             : 'bg-green-50 text-green-800 border-green-200'
                         }`}
                       >
-                        Delay Risk: {aiMeta.delayRisk}
+                        {language === 'hi'
+                          ? `विलंब जोखिम: ${translateDelayRisk(aiMeta.delayRisk, language)}`
+                          : `Delay Risk: ${aiMeta.delayRisk}`}
                       </span>
                       <span className="text-[11px] text-[#6D5843]">{aiMeta.delayReason}</span>
                     </div>
@@ -472,9 +528,19 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                   <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-2xl text-xs text-amber-900 flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
                     <span>
-                      <strong>Payment Verification Hold:</strong> Customer submitted manual UTR{' '}
-                      <span className="font-mono font-bold">{order.upiTransactionId || order.transactionId}</span> (
-                      {order.paymentStatus}). Confirm bank credit or check Admin Ledger before dispatch.
+                      {language === 'hi' ? (
+                        <>
+                          <strong>भुगतान सत्यापन होल्ड:</strong> ग्राहक ने मैनुअल UTR{' '}
+                          <span className="font-mono font-bold">{order.upiTransactionId || order.transactionId}</span> (
+                          {translatePaymentStatus(order.paymentStatus, language)}) दर्ज किया है। भेजने से पहले बैंक जमा या एडमिन लेजर जांचें।
+                        </>
+                      ) : (
+                        <>
+                          <strong>Payment Verification Hold:</strong> Customer submitted manual UTR{' '}
+                          <span className="font-mono font-bold">{order.upiTransactionId || order.transactionId}</span> (
+                          {order.paymentStatus}). Confirm bank credit or check Admin Ledger before dispatch.
+                        </>
+                      )}
                     </span>
                   </div>
                 )}
@@ -485,12 +551,14 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold text-red-900">
                       <span className="flex items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4 text-red-700" />
-                        Customer Cancelled Order Before Delivery
+                        {language === 'hi' ? 'ग्राहक ने डिलीवरी से पहले ऑर्डर रद्द कर दिया' : 'Customer Cancelled Order Before Delivery'}
                       </span>
-                      <span className="text-[10px] bg-red-100 text-red-800 px-2 py-0.5 rounded">Do Not Dispatch</span>
+                      <span className="text-[10px] bg-red-100 text-red-800 px-2 py-0.5 rounded">
+                        {language === 'hi' ? 'डिस्पैच न करें' : 'Do Not Dispatch'}
+                      </span>
                     </div>
                     <p className="text-xs text-red-800">
-                      <strong>Reason:</strong> {order.cancellationDetails.reason}
+                      <strong>{language === 'hi' ? 'कारण:' : 'Reason:'}</strong> {order.cancellationDetails.reason}
                       {order.cancellationDetails.comments && ` — "${order.cancellationDetails.comments}"`}
                     </p>
                   </div>
@@ -502,12 +570,14 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold text-amber-900">
                       <span className="flex items-center gap-1.5">
                         <RotateCcw className="w-4 h-4 text-amber-700" />
-                        Return Request from Customer
+                        {language === 'hi' ? 'ग्राहक से वापसी अनुरोध' : 'Return Request from Customer'}
                       </span>
-                      <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded">{order.status}</span>
+                      <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded">
+                        {translateOrderStatus(order.status, language)}
+                      </span>
                     </div>
                     <p className="text-xs text-amber-800">
-                      <strong>Reason:</strong> {order.returnDetails.reason}
+                      <strong>{language === 'hi' ? 'कारण:' : 'Reason:'}</strong> {order.returnDetails.reason}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {order.status === 'Return Requested' && (
@@ -516,7 +586,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           onClick={() => onUpdateOrderStatus(order.id, 'Return In Transit', 'Manual Reverse Pickup', 'Reverse pickup scheduled from customer address.')}
                           className="px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-200/80 hover:bg-amber-300 rounded-lg transition-colors flex items-center gap-1"
                         >
-                          <Truck className="w-3.5 h-3.5" /> Approve & Schedule Reverse Pickup
+                          <Truck className="w-3.5 h-3.5" /> {language === 'hi' ? 'स्वीकृत करें व रिवर्स पिकअप शेड्यूल करें' : 'Approve & Schedule Reverse Pickup'}
                         </button>
                       )}
                       {order.status === 'Return In Transit' && (
@@ -525,7 +595,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           onClick={() => onUpdateOrderStatus(order.id, 'Returned & Refunded', order.courierPartner, 'Item received back in artisan workshop and refund settled.')}
                           className="px-3 py-1.5 text-xs font-bold text-white bg-green-700 hover:bg-green-800 rounded-lg transition-colors flex items-center gap-1"
                         >
-                          <ShieldCheck className="w-3.5 h-3.5" /> Confirm Item Received & Settle Refund
+                          <ShieldCheck className="w-3.5 h-3.5" /> {language === 'hi' ? 'वापस प्राप्त होने की पुष्टि व रिफंड करें' : 'Confirm Item Received & Settle Refund'}
                         </button>
                       )}
                     </div>
@@ -538,15 +608,17 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold text-blue-900">
                       <span className="flex items-center gap-1.5">
                         <RefreshCw className="w-4 h-4 text-blue-700" />
-                        Exchange Replacement Request
+                        {language === 'hi' ? 'एक्सचेंज प्रतिस्थापन अनुरोध' : 'Exchange Replacement Request'}
                       </span>
-                      <span className="text-[10px] bg-blue-100 text-blue-900 px-2 py-0.5 rounded">{order.status}</span>
+                      <span className="text-[10px] bg-blue-100 text-blue-900 px-2 py-0.5 rounded">
+                        {translateOrderStatus(order.status, language)}
+                      </span>
                     </div>
                     <p className="text-xs text-blue-800">
-                      <strong>Reason:</strong> {order.exchangeDetails.reason}
+                      <strong>{language === 'hi' ? 'कारण:' : 'Reason:'}</strong> {order.exchangeDetails.reason}
                     </p>
                     <p className="text-xs text-blue-900 bg-white/80 p-2 rounded-lg border border-blue-200">
-                      <strong>Customer wants:</strong> {order.exchangeDetails.exchangeItemDetails}
+                      <strong>{language === 'hi' ? 'ग्राहक की मांग:' : 'Customer wants:'}</strong> {order.exchangeDetails.exchangeItemDetails}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {order.status === 'Exchange Requested' && (
@@ -555,7 +627,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           onClick={() => onUpdateOrderStatus(order.id, 'Exchange In Progress', 'Manual Exchange Dispatch', 'Replacement craft item prepared and reverse pickup arranged.')}
                           className="px-3 py-1.5 text-xs font-bold text-blue-900 bg-blue-200/80 hover:bg-blue-300 rounded-lg transition-colors flex items-center gap-1"
                         >
-                          <Package className="w-3.5 h-3.5" /> Accept Exchange & Prepare Replacement
+                          <Package className="w-3.5 h-3.5" /> {language === 'hi' ? 'एक्सचेंज स्वीकार करें व प्रतिस्थापन तैयार करें' : 'Accept Exchange & Prepare Replacement'}
                         </button>
                       )}
                       {order.status === 'Exchange In Progress' && (
@@ -564,7 +636,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           onClick={() => onUpdateOrderStatus(order.id, 'Exchanged', order.courierPartner, 'Replacement handed over and delivered successfully.')}
                           className="px-3 py-1.5 text-xs font-bold text-white bg-green-700 hover:bg-green-800 rounded-lg transition-colors flex items-center gap-1"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Mark Exchange Complete
+                          <CheckCircle2 className="w-3.5 h-3.5" /> {language === 'hi' ? 'एक्सचेंज पूर्ण चिह्नित करें' : 'Mark Exchange Complete'}
                         </button>
                       )}
                     </div>
@@ -576,7 +648,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                   {/* Left: Ordered Items */}
                   <div className="space-y-3 p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl">
                     <h4 className="text-xs font-bold text-[#8B5E34] uppercase tracking-wider">
-                      Ordered Products To Prepare
+                      {language === 'hi' ? 'तैयार करने हेतु ऑर्डर उत्पाद' : 'Ordered Products To Prepare'}
                     </h4>
                     <div className="space-y-3">
                       {order.items.map((item, idx) => (
@@ -594,10 +666,10 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                               {item.productCode && (
                                 <span className="font-mono font-bold text-[#8B5E34] mr-1">{item.productCode}</span>
                               )}
-                              · {item.category}
+                              · {translateCategory(item.category, language)}
                             </p>
                             <p className="text-xs font-bold font-serif text-[#8B5E34]">
-                              ₹{item.price.toLocaleString('en-IN')} × {item.qty} pcs
+                              ₹{item.price.toLocaleString('en-IN')} × {item.qty} {language === 'hi' ? 'इकाई' : 'pcs'}
                             </p>
                           </div>
                           {onViewProduct && (
@@ -618,20 +690,29 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                   <div className="space-y-2.5 p-4 bg-white border border-[#E6D5C3] rounded-2xl shadow-xs">
                     <div className="flex items-center justify-between pb-1.5 border-b border-[#E6D5C3]">
                       <h4 className="text-xs font-bold text-[#8B5E34] uppercase tracking-wider flex items-center gap-1.5">
-                        <MapPin className="w-4 h-4" /> Where to Deliver (Customer Shipping Details)
+                        <MapPin className="w-4 h-4" />{' '}
+                        {language === 'hi' ? 'डिलीवरी का पता (ग्राहक विवरण)' : 'Where to Deliver (Customer Shipping Details)'}
                       </h4>
                     </div>
 
                     <div className="text-xs space-y-1.5 text-[#3E2723]">
                       <div className="flex items-center gap-2">
                         <User className="w-3.5 h-3.5 text-[#8C7355]" />
-                        <span>Customer: <strong className="text-sm">{order.shippingDetails?.fullName || 'Valued Customer'}</strong></span>
+                        <span>
+                          {language === 'hi' ? 'ग्राहक:' : 'Customer:'}{' '}
+                          <strong className="text-sm">
+                            {order.shippingDetails?.fullName || (language === 'hi' ? 'ग्राहक' : 'Valued Customer')}
+                          </strong>
+                        </span>
                       </div>
 
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <Phone className="w-3.5 h-3.5 text-[#8C7355]" />
-                          <span>Contact: <strong>{order.shippingDetails?.phone || 'N/A'}</strong></span>
+                          <span>
+                            {language === 'hi' ? 'संपर्क:' : 'Contact:'}{' '}
+                            <strong>{order.shippingDetails?.phone || 'N/A'}</strong>
+                          </span>
                         </div>
                         {order.shippingDetails?.phone && (
                           <a
@@ -640,25 +721,32 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                             rel="noreferrer"
                             className="text-[11px] font-bold text-[#8B5E34] bg-[#F5F1EE] px-2 py-0.5 rounded-md border border-[#E6D5C3] flex items-center gap-1 hover:bg-[#E6D5C3]"
                           >
-                            <MessageCircle className="w-3 h-3" /> WhatsApp
+                            <MessageCircle className="w-3 h-3" /> {language === 'hi' ? 'व्हाट्सएप' : 'WhatsApp'}
                           </a>
                         )}
                       </div>
 
                       <div className="p-2.5 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] text-xs leading-relaxed">
-                        <p className="font-semibold text-[#8B5E34]">{order.shippingDetails?.addressLine1 || 'Delivery Address'}</p>
+                        <p className="font-semibold text-[#8B5E34]">
+                          {order.shippingDetails?.addressLine1 || (language === 'hi' ? 'डिलीवरी पता' : 'Delivery Address')}
+                        </p>
                         {order.shippingDetails?.addressLine2 && <p>{order.shippingDetails.addressLine2}</p>}
                         <p className="font-bold text-[#3E2723] mt-0.5">
                           {order.shippingDetails?.city || ''}{order.shippingDetails?.state ? `, ${order.shippingDetails.state}` : ''}{order.shippingDetails?.pincode ? ` — PIN: ${order.shippingDetails.pincode}` : ''}
                         </p>
                         {order.shippingDetails?.landmark && (
-                          <p className="text-[11px] text-[#8C7355] mt-0.5">Landmark: {order.shippingDetails.landmark}</p>
+                          <p className="text-[11px] text-[#8C7355] mt-0.5">
+                            {language === 'hi' ? 'लैंडमार्क:' : 'Landmark:'} {order.shippingDetails.landmark}
+                          </p>
                         )}
                       </div>
 
                       {order.shippingDetails?.deliveryNotes && (
                         <p className="text-[11px] text-[#6D5843] bg-[#FAF9F7] p-2 rounded-lg border border-[#E6D5C3]">
-                          <strong className="text-[#3E2723]">Delivery Note:</strong> {order.shippingDetails.deliveryNotes}
+                          <strong className="text-[#3E2723]">
+                            {language === 'hi' ? 'डिलीवरी टिप्पणी:' : 'Delivery Note:'}
+                          </strong>{' '}
+                          {order.shippingDetails.deliveryNotes}
                         </p>
                       )}
                     </div>
@@ -670,10 +758,11 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#8C7355]">
                     <Clock className="w-3.5 h-3.5 text-[#8B5E34]" />
                     <span>
-                      Courier: <strong className="text-[#3E2723]">{order.courierPartner}</strong>
+                      {language === 'hi' ? 'कूरियर:' : 'Courier:'}{' '}
+                      <strong className="text-[#3E2723]">{translateCourierPartner(order.courierPartner, language)}</strong>
                       {order.courierAutoAssigned && (
                         <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          Auto-Assigned
+                          {language === 'hi' ? 'स्वतः आवंटित' : 'Auto-Assigned'}
                         </span>
                       )}
                       {order.courierHub ? ` · ${order.courierHub}` : ''} ({order.estimatedDelivery})
@@ -695,7 +784,8 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           }
                           className="px-4 py-2 text-xs font-bold text-white bg-[#244238] hover:bg-[#1A3129] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
-                          <CheckCircle2 className="w-4 h-4" /> Confirm Order / Production
+                          <CheckCircle2 className="w-4 h-4" />{' '}
+                          {language === 'hi' ? 'ऑर्डर / निर्माण पुष्ट करें' : 'Confirm Order / Production'}
                         </button>
                         <button
                           type="button"
@@ -709,7 +799,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           }
                           className="px-3.5 py-2 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-colors cursor-pointer"
                         >
-                          Flag Availability Issue
+                          {language === 'hi' ? 'उपलब्धता समस्या चिह्नित करें' : 'Flag Availability Issue'}
                         </button>
                       </>
                     )}
@@ -727,7 +817,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         }
                         className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Package className="w-4 h-4" /> Start Preparing
+                        <Package className="w-4 h-4" /> {language === 'hi' ? 'तैयारी शुरू करें' : 'Start Preparing'}
                       </button>
                     )}
 
@@ -744,7 +834,8 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         }
                         className="px-4 py-2 text-xs font-bold text-[#3E2723] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <CheckCircle2 className="w-4 h-4 text-[#8B5E34]" /> Ready for Dispatch
+                        <CheckCircle2 className="w-4 h-4 text-[#8B5E34]" />{' '}
+                        {language === 'hi' ? 'प्रेषण के लिए तैयार' : 'Ready for Dispatch'}
                       </button>
                     )}
 
@@ -768,14 +859,14 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           }
                           className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Truck className="w-4 h-4" /> Auto-Dispatch Now
+                          <Truck className="w-4 h-4" /> {language === 'hi' ? 'अभी स्वतः रवाना करें' : 'Auto-Dispatch Now'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpenDispatch(order)}
                           className="px-3 py-2 text-xs font-semibold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl transition-colors cursor-pointer"
                         >
-                          Edit Courier Details
+                          {language === 'hi' ? 'कूरियर विवरण संपादित करें' : 'Edit Courier Details'}
                         </button>
                       </>
                     )}
@@ -788,7 +879,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         }
                         className="px-4 py-2 text-xs font-bold text-[#3E2723] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Truck className="w-4 h-4 text-[#8B5E34]" /> Mark In Transit
+                        <Truck className="w-4 h-4 text-[#8B5E34]" /> {language === 'hi' ? 'रास्ते में चिह्नित करें' : 'Mark In Transit'}
                       </button>
                     )}
 
@@ -800,7 +891,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         }
                         className="px-4 py-2 text-xs font-bold text-[#3E2723] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <MapPin className="w-4 h-4 text-[#8B5E34]" /> Out for Delivery
+                        <MapPin className="w-4 h-4 text-[#8B5E34]" /> {language === 'hi' ? 'डिलीवरी के लिए निकला' : 'Out for Delivery'}
                       </button>
                     )}
 
@@ -810,7 +901,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         onClick={() => onUpdateOrderStatus(order.id, 'Delivered', order.courierPartner, 'Delivered safely to customer.')}
                         className="px-4 py-2 text-xs font-bold text-white bg-[#244238] hover:bg-[#1A3129] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <CheckCircle2 className="w-4 h-4" /> Mark Order as Delivered
+                        <CheckCircle2 className="w-4 h-4" /> {language === 'hi' ? 'ऑर्डर डिलीवर चिह्नित करें' : 'Mark Order as Delivered'}
                       </button>
                     )}
 
@@ -819,7 +910,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                       onClick={() => setSelectedOrder(order)}
                       className="px-3 py-2 text-xs font-semibold text-[#3E2723] bg-[#FAF9F7] border border-[#E6D5C3] hover:bg-[#F5F1EE] rounded-xl flex items-center gap-1 cursor-pointer"
                     >
-                      <Printer className="w-3.5 h-3.5 text-[#8B5E34]" /> View Packing Slip
+                      <Printer className="w-3.5 h-3.5 text-[#8B5E34]" /> {language === 'hi' ? 'पैकिंग स्लिप देखें' : 'View Packing Slip'}
                     </button>
                   </div>
                 </div>
@@ -835,7 +926,9 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
           <div className="w-full max-w-lg bg-white border border-[#E6D5C3] rounded-3xl shadow-2xl overflow-hidden p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E6D5C3]">
               <h3 className="text-base font-bold font-serif text-[#3E2723] flex items-center gap-2">
-                <Truck className="w-5 h-5 text-[#8B5E34]" /> Dispatch Order {dispatchModalOrder.orderCode || `#${dispatchModalOrder.trackingId}`}
+                <Truck className="w-5 h-5 text-[#8B5E34]" />{' '}
+                {language === 'hi' ? 'ऑर्डर प्रेषण' : 'Dispatch Order'}{' '}
+                {dispatchModalOrder.orderCode || `#${dispatchModalOrder.trackingId}`}
               </h3>
               <button
                 type="button"
@@ -848,7 +941,9 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="font-bold text-[#3E2723] block mb-1">Courier Partner / Logistics Provider (Manual Entry)</label>
+                <label className="font-bold text-[#3E2723] block mb-1">
+                  {language === 'hi' ? 'कूरियर पार्टनर / लॉजिस्टिक्स प्रदाता (मैनुअल प्रविष्टि)' : 'Courier Partner / Logistics Provider (Manual Entry)'}
+                </label>
                 <select
                   value={courierName}
                   onChange={(e) => setCourierName(e.target.value)}
@@ -863,17 +958,31 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                       'Ekart Logistics (Manual)',
                       'Local Artisan Direct Delivery',
                     ].includes(courierName) && <option value={courierName}>{courierName}</option>}
-                  <option>India Post Speed Post (Manual)</option>
-                  <option>BlueDart Express (Manual)</option>
-                  <option>Delhivery Logistics (Manual)</option>
-                  <option>DTDC Courier (Manual)</option>
-                  <option>Ekart Logistics (Manual)</option>
-                  <option>Local Artisan Direct Delivery</option>
+                  <option value="India Post Speed Post (Manual)">
+                    {language === 'hi' ? 'भारतीय डाक स्पीड पोस्ट (मैनुअल)' : 'India Post Speed Post (Manual)'}
+                  </option>
+                  <option value="BlueDart Express (Manual)">
+                    {language === 'hi' ? 'ब्लू डार्ट एक्सप्रेस (मैनुअल)' : 'BlueDart Express (Manual)'}
+                  </option>
+                  <option value="Delhivery Logistics (Manual)">
+                    {language === 'hi' ? 'डेल्हीवरी लॉजिस्टिक्स (मैनुअल)' : 'Delhivery Logistics (Manual)'}
+                  </option>
+                  <option value="DTDC Courier (Manual)">
+                    {language === 'hi' ? 'डीटीडीसी कूरियर (मैनुअल)' : 'DTDC Courier (Manual)'}
+                  </option>
+                  <option value="Ekart Logistics (Manual)">
+                    {language === 'hi' ? 'ईकार्ट लॉजिस्टिक्स (मैनुअल)' : 'Ekart Logistics (Manual)'}
+                  </option>
+                  <option value="Local Artisan Direct Delivery">
+                    {language === 'hi' ? 'स्थानीय कारीगर प्रत्यक्ष डिलीवरी' : 'Local Artisan Direct Delivery'}
+                  </option>
                 </select>
               </div>
 
               <div>
-                <label className="font-bold text-[#3E2723] block mb-1">Waybill / Courier Tracking ID</label>
+                <label className="font-bold text-[#3E2723] block mb-1">
+                  {language === 'hi' ? 'वेबिल / कूरियर ट्रैकिंग ID' : 'Waybill / Courier Tracking ID'}
+                </label>
                 <input
                   type="text"
                   value={trackingNumber}
@@ -884,18 +993,27 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
               </div>
 
               <div>
-                <label className="font-bold text-[#3E2723] block mb-1">Dispatch Note (Shown to Customer)</label>
+                <label className="font-bold text-[#3E2723] block mb-1">
+                  {language === 'hi' ? 'प्रेषण टिप्पणी (ग्राहक को दिखेगी)' : 'Dispatch Note (Shown to Customer)'}
+                </label>
                 <textarea
                   value={dispatchNote}
                   onChange={(e) => setDispatchNote(e.target.value)}
-                  placeholder="e.g. Packed with handmade authenticity tag and bubble wrap..."
+                  placeholder={
+                    language === 'hi'
+                      ? 'उदा. हस्तनिर्मित प्रामाणिकता टैग और सुरक्षित पैकिंग के साथ रवाना...'
+                      : 'e.g. Packed with handmade authenticity tag and bubble wrap...'
+                  }
                   rows={2}
                   className="w-full p-2.5 bg-white border border-[#E6D5C3] rounded-xl text-[#3E2723]"
                 />
               </div>
 
               <div className="p-3 bg-[#FAF9F7] rounded-xl text-[11px] text-[#8C7355] border border-[#E6D5C3]">
-                <strong className="text-[#3E2723]">Recipient:</strong> {dispatchModalOrder.shippingDetails?.fullName || 'Customer'} — {dispatchModalOrder.shippingDetails?.city || ''}, {dispatchModalOrder.shippingDetails?.state || ''} (PIN: {dispatchModalOrder.shippingDetails?.pincode || 'N/A'})
+                <strong className="text-[#3E2723]">{language === 'hi' ? 'प्राप्तकर्ता:' : 'Recipient:'}</strong>{' '}
+                {dispatchModalOrder.shippingDetails?.fullName || (language === 'hi' ? 'ग्राहक' : 'Customer')} —{' '}
+                {dispatchModalOrder.shippingDetails?.city || ''}, {dispatchModalOrder.shippingDetails?.state || ''} (PIN:{' '}
+                {dispatchModalOrder.shippingDetails?.pincode || 'N/A'})
               </div>
             </div>
 
@@ -905,14 +1023,14 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                 onClick={() => setDispatchModalOrder(null)}
                 className="px-4 py-2 text-xs font-semibold text-[#8C7355] hover:bg-[#F5F1EE] rounded-xl"
               >
-                Cancel
+                {language === 'hi' ? 'रद्द करें' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDispatch}
                 className="px-5 py-2.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs"
               >
-                Confirm Dispatch & Notify Customer
+                {language === 'hi' ? 'प्रेषण पुष्ट करें व ग्राहक को सूचित करें' : 'Confirm Dispatch & Notify Customer'}
               </button>
             </div>
           </div>
@@ -925,9 +1043,12 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
           <div className="w-full max-w-xl bg-white border border-[#E6D5C3] rounded-3xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E6D5C3]">
               <div>
-                <h3 className="text-base font-bold font-serif text-[#3E2723]">KalaKriti Shipping Label & Packing Slip</h3>
+                <h3 className="text-base font-bold font-serif text-[#3E2723]">
+                  {language === 'hi' ? 'कलाकृति शिपिंग लेबल व पैकिंग स्लिप' : 'KalaKriti Shipping Label & Packing Slip'}
+                </h3>
                 <p className="text-xs text-[#8C7355]">
-                  Order {selectedOrder.orderCode || `#${selectedOrder.trackingId}`} · Tracking {selectedOrder.trackingId}
+                  {language === 'hi' ? 'ऑर्डर' : 'Order'} {selectedOrder.orderCode || `#${selectedOrder.trackingId}`} ·{' '}
+                  {language === 'hi' ? 'ट्रैकिंग' : 'Tracking'} {selectedOrder.trackingId}
                 </p>
               </div>
               <button
@@ -941,50 +1062,64 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
 
             <div className="p-5 border-2 border-dashed border-[#E6D5C3] rounded-2xl bg-[#FAF9F7] space-y-4 text-xs">
               <div className="flex items-center justify-between border-b border-[#E6D5C3] pb-2">
-                <span className="font-serif font-bold text-lg text-[#3E2723]">KALAKRITI ARTISAN SHIPMENT</span>
+                <span className="font-serif font-bold text-lg text-[#3E2723]">
+                  {language === 'hi' ? 'कलाकृति कारीगर शिपमेंट' : 'KALAKRITI ARTISAN SHIPMENT'}
+                </span>
                 <span className="font-mono font-bold text-[#8B5E34]">{selectedOrder.orderCode || selectedOrder.trackingId}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <strong className="text-[10px] uppercase text-[#8C7355] block">SHIP FROM (Artisan):</strong>
+                  <strong className="text-[10px] uppercase text-[#8C7355] block">
+                    {language === 'hi' ? 'प्रेषक (कारीगर):' : 'SHIP FROM (Artisan):'}
+                  </strong>
                   <p className="font-bold text-sm text-[#8B5E34]">{profile.name}</p>
                   <p>{profile.craft}</p>
                   <p>{profile.location}</p>
-                  <p>Ph: {profile.phone || '+91 98765 43210'}</p>
+                  <p>{language === 'hi' ? 'फ़ोन:' : 'Ph:'} {profile.phone || '+91 98765 43210'}</p>
                 </div>
 
                 <div>
-                  <strong className="text-[10px] uppercase text-[#8C7355] block">SHIP TO (Customer):</strong>
-                  <p className="font-bold text-sm text-[#3E2723]">{selectedOrder.shippingDetails?.fullName || 'Customer'}</p>
-                  <p>{selectedOrder.shippingDetails?.addressLine1 || 'Delivery Address'}</p>
+                  <strong className="text-[10px] uppercase text-[#8C7355] block">
+                    {language === 'hi' ? 'प्राप्तकर्ता (ग्राहक):' : 'SHIP TO (Customer):'}
+                  </strong>
+                  <p className="font-bold text-sm text-[#3E2723]">
+                    {selectedOrder.shippingDetails?.fullName || (language === 'hi' ? 'ग्राहक' : 'Customer')}
+                  </p>
+                  <p>{selectedOrder.shippingDetails?.addressLine1 || (language === 'hi' ? 'डिलीवरी पता' : 'Delivery Address')}</p>
                   {selectedOrder.shippingDetails?.addressLine2 && <p>{selectedOrder.shippingDetails.addressLine2}</p>}
-                  <p className="font-bold">{selectedOrder.shippingDetails?.city || ''}{selectedOrder.shippingDetails?.state ? `, ${selectedOrder.shippingDetails.state}` : ''}{selectedOrder.shippingDetails?.pincode ? ` - ${selectedOrder.shippingDetails.pincode}` : ''}</p>
-                  <p>Ph: {selectedOrder.shippingDetails?.phone || 'N/A'}</p>
+                  <p className="font-bold">
+                    {selectedOrder.shippingDetails?.city || ''}{selectedOrder.shippingDetails?.state ? `, ${selectedOrder.shippingDetails.state}` : ''}{selectedOrder.shippingDetails?.pincode ? ` - ${selectedOrder.shippingDetails.pincode}` : ''}
+                  </p>
+                  <p>{language === 'hi' ? 'फ़ोन:' : 'Ph:'} {selectedOrder.shippingDetails?.phone || 'N/A'}</p>
                 </div>
               </div>
 
               <div className="border-t border-[#E6D5C3] pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                 <div>
-                  <strong className="text-[#8C7355] uppercase text-[10px] block">Courier Partner:</strong>
-                  <span className="font-bold text-[#3E2723]">{selectedOrder.courierPartner}</span>
+                  <strong className="text-[#8C7355] uppercase text-[10px] block">
+                    {language === 'hi' ? 'कूरियर पार्टनर:' : 'Courier Partner:'}
+                  </strong>
+                  <span className="font-bold text-[#3E2723]">{translateCourierPartner(selectedOrder.courierPartner, language)}</span>
                 </div>
                 <div>
-                  <strong className="text-[#8C7355] uppercase text-[10px] block">Waybill / Tracking ID:</strong>
+                  <strong className="text-[#8C7355] uppercase text-[10px] block">
+                    {language === 'hi' ? 'वेबिल / ट्रैकिंग ID:' : 'Waybill / Tracking ID:'}
+                  </strong>
                   <span className="font-mono font-bold text-[#8B5E34]">{selectedOrder.trackingId}</span>
                 </div>
                 {selectedOrder.courierHub && (
                   <div className="sm:col-span-2 text-[#6D5843]">
-                    Route: <strong>{selectedOrder.courierHub}</strong>
+                    {language === 'hi' ? 'मार्ग:' : 'Route:'} <strong>{selectedOrder.courierHub}</strong>
                   </div>
                 )}
               </div>
 
               <div className="border-t border-[#E6D5C3] pt-2 space-y-1">
-                <strong>Package Contents:</strong>
+                <strong>{language === 'hi' ? 'पैकेज सामग्री:' : 'Package Contents:'}</strong>
                 {(selectedOrder.items || []).map((i, idx) => (
                   <p key={idx}>
-                    • {i.productCode ? `[${i.productCode}] ` : ''}{i.name} (Qty: {i.qty}) — ₹{(Number(i.price) || 0) * (Number(i.qty) || 1)}
+                    • {i.productCode ? `[${i.productCode}] ` : ''}{i.name} ({language === 'hi' ? 'मात्रा:' : 'Qty:'} {i.qty}) — ₹{(Number(i.price) || 0) * (Number(i.qty) || 1)}
                   </p>
                 ))}
               </div>
@@ -996,7 +1131,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                 onClick={() => window.print()}
                 className="px-4 py-2 text-xs font-bold text-white bg-[#8B5E34] rounded-xl flex items-center gap-1"
               >
-                <Printer className="w-4 h-4" /> Print Shipping Label
+                <Printer className="w-4 h-4" /> {language === 'hi' ? 'शिपिंग लेबल प्रिंट करें' : 'Print Shipping Label'}
               </button>
             </div>
           </div>

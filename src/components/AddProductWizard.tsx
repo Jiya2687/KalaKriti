@@ -17,6 +17,8 @@ import {
   HelpCircle,
   Zap,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import { translateCategory } from '../data/translations';
 
 interface AddProductWizardProps {
   artisanProfile: ArtisanProfile;
@@ -45,6 +47,9 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
   onCancel,
   onSwitchTo30Seconds,
 }) => {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
+
   // Read existing draft from sessionStorage to survive page refresh safely
   const getInitialDraft = () => {
     if (initialProductToEdit) return null;
@@ -120,7 +125,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
     initialProductToEdit?.maxPrice || draft?.maxPrice || 1850
   );
   const [pricingReasoning, setPricingReasoning] = useState<string>(
-    draft?.pricingReasoning || 'Fair artisan price benchmarked for handcrafted quality.'
+    draft?.pricingReasoning || ''
   );
   const [isCalculatingPrice, setIsCalculatingPrice] = useState(false);
 
@@ -202,7 +207,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
   // AI Generate Listing API Call
   const handleGenerateListing = async () => {
     if (!voiceText.trim()) {
-      setStep3Error('Please enter or speak a description of your craft first, or click "Continue to Next Step (Manual Entry)".');
+      setStep3Error(
+        isHi
+          ? 'कृपया पहले अपने शिल्प का विवरण लिखें या बोलें, या "AI छोड़ें और मैन्युअल रूप से दर्ज करें" चुनें।'
+          : 'Please enter or speak a description of your craft first, or click "Skip AI & Enter Manually".'
+      );
       return;
     }
     setStep3Error('');
@@ -215,11 +224,12 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
         body: JSON.stringify({
           description: voiceText,
           categoryHint: category,
+          language,
         }),
       });
 
       if (!res.ok) {
-        throw new Error('AI service was temporarily unavailable.');
+        throw new Error(isHi ? 'AI सेवा अस्थायी रूप से अनुपलब्ध थी।' : 'AI service was temporarily unavailable.');
       }
 
       const data = await res.json();
@@ -236,7 +246,10 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
     } catch (err: any) {
       console.error('Error generating listing:', err);
       setStep3Error(
-        err.message || 'Unable to connect to AI listing generator. You can retry or proceed directly to enter details manually.'
+        err.message ||
+          (isHi
+            ? 'AI लिस्टिंग जनरेटर से जुड़ने में असमर्थ। आप पुनः प्रयास कर सकते हैं या मैन्युअल रूप से विवरण दर्ज कर सकते हैं।'
+            : 'Unable to connect to AI listing generator. You can retry or proceed directly to enter details manually.')
       );
       // Populate basic values so progress is preserved
       if (!name) setName(voiceText.slice(0, 45));
@@ -258,6 +271,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
           materials,
           craftTechnique,
           name,
+          language,
         }),
       });
 
@@ -275,7 +289,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
       setSuggestedPrice(1450);
       setMinPrice(1100);
       setMaxPrice(1850);
-      setPricingReasoning('Fair trade artisan price benchmarked for handmade authentic quality.');
+      setPricingReasoning(
+        isHi
+          ? 'हस्तनिर्मित प्रामाणिक गुणवत्ता के लिए उचित कारीगर मूल्य।'
+          : 'Fair trade artisan price benchmarked for handmade authentic quality.'
+      );
     } finally {
       setIsCalculatingPrice(false);
     }
@@ -415,7 +433,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
       onProductPublished(newProduct);
     } catch (error: any) {
       console.error('ERROR SAVING PRODUCT:', error);
-      setPublishError(`Unable to publish product: ${error?.message || 'Unknown error'}`);
+      setPublishError(
+        isHi
+          ? `उत्पाद प्रकाशित करने में असमर्थ: ${error?.message || 'अज्ञात त्रुटि'}`
+          : `Unable to publish product: ${error?.message || 'Unknown error'}`
+      );
     }
   };
 
@@ -424,6 +446,10 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
     onCancel();
   };
 
+  const defaultReasoning = isHi
+    ? 'हस्तनिर्मित गुणवत्ता के लिए उचित कारीगर मूल्य निर्धारित।'
+    : 'Fair artisan price benchmarked for handcrafted quality.';
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       {/* Wizard Header & Stepper */}
@@ -431,14 +457,20 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
         <div className="flex items-center justify-between">
           <div>
             <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34] block">
-              KalaKriti Artisan Studio
+              {isHi ? 'कलाकृति कारीगर स्टूडियो' : 'KalaKriti Artisan Studio'}
             </span>
             <h2 className="text-xl sm:text-2xl font-bold font-serif text-[#3E2723]">
-              {initialProductToEdit ? 'Edit Product Listing' : 'Add New Craft to Marketplace'}
+              {initialProductToEdit
+                ? isHi
+                  ? 'उत्पाद लिस्टिंग संपादित करें'
+                  : 'Edit Product Listing'
+                : isHi
+                ? 'बाज़ार में नया शिल्प जोड़ें'
+                : 'Add New Craft to Marketplace'}
             </h2>
             {initialProductToEdit?.productCode && (
               <span className="inline-block mt-1 text-[11px] font-mono font-bold bg-[#FAF9F7] border border-[#E6D5C3] text-[#8B5E34] px-2.5 py-0.5 rounded-lg">
-                Permanent ID: {initialProductToEdit.productCode}
+                {isHi ? 'स्थायी आईडी:' : 'Permanent ID:'} {initialProductToEdit.productCode}
               </span>
             )}
           </div>
@@ -447,18 +479,18 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             onClick={handleSafeCancel}
             className="text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] px-3 py-1.5 rounded-lg hover:bg-[#FAF9F7] transition-colors cursor-pointer"
           >
-            Exit to Dashboard
+            {isHi ? 'डैशबोर्ड पर जाएँ' : 'Exit to Dashboard'}
           </button>
         </div>
 
         {/* Dynamic Progress Stepper Bar with safe navigation clicks */}
         <div className="grid grid-cols-5 gap-2 pt-2">
           {[
-            { num: 1, label: '1. Photo' },
-            { num: 2, label: '2. Studio' },
-            { num: 3, label: '3. Text Identification' },
-            { num: 4, label: '4. Listing Details' },
-            { num: 5, label: '5. Fair Price' },
+            { num: 1, label: isHi ? '1. फ़ोटो' : '1. Photo' },
+            { num: 2, label: isHi ? '2. स्टूडियो' : '2. Studio' },
+            { num: 3, label: isHi ? '3. पाठ/आवाज़ पहचान' : '3. Text Identification' },
+            { num: 4, label: isHi ? '4. लिस्टिंग विवरण' : '4. Listing Details' },
+            { num: 5, label: isHi ? '5. उचित मूल्य' : '5. Fair Price' },
           ].map((s) => {
             const isClickable = s.num <= Math.max(step, maxVisitedStep);
             return (
@@ -503,10 +535,12 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                 </div>
                 <div>
                   <span className="text-xs font-bold text-white block">
-                    ✨ Want 30-Second AI Creation?
+                    {isHi ? '✨ 30-सेकंड में AI लिस्टिंग चाहते हैं?' : '✨ Want 30-Second AI Creation?'}
                   </span>
                   <span className="text-[11px] text-[#C2D8D0] block">
-                    Upload 1 photo, name, and materials — AI does the rest in 30s!
+                    {isHi
+                      ? 'बस 1 फ़ोटो, नाम और सामग्री दर्ज करें — बाकी काम AI 30 सेकंड में कर देगा!'
+                      : 'Upload 1 photo, name, and materials — AI does the rest in 30s!'}
                   </span>
                 </div>
               </div>
@@ -516,27 +550,31 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                 onClick={onSwitchTo30Seconds}
                 className="px-4 py-2 bg-[#D8962B] hover:bg-[#C28524] text-[#244238] text-xs font-bold rounded-xl shadow-xs transition-all hover:scale-105 active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <span>Switch to 30s Fast Mode</span>
+                <span>{isHi ? '30s तेज़ मोड पर जाएँ' : 'Switch to 30s Fast Mode'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
           <div>
-            <h3 className="text-lg font-bold font-serif text-[#3E2723]">Step 1: Upload a Real Craft Photo</h3>
+            <h3 className="text-lg font-bold font-serif text-[#3E2723]">
+              {isHi ? 'चरण 1: अपने शिल्प की असली फ़ोटो अपलोड करें' : 'Step 1: Upload a Real Craft Photo'}
+            </h3>
             <p className="text-xs text-[#8C7355] max-w-md mx-auto mt-1">
-              Take a clear picture of your craft under natural light. In the next step, our AI Photo Studio will enhance the lighting without altering your real craft.
+              {isHi
+                ? 'प्राकृतिक रोशनी में अपने शिल्प की स्पष्ट तस्वीर लें। अगले चरण में, हमारा AI फ़ोटो स्टूडियो असली शिल्प बदले बिना रोशनी निखारेगा।'
+                : 'Take a clear picture of your craft under natural light. In the next step, our AI Photo Studio will enhance the lighting without altering your real craft.'}
             </p>
           </div>
 
           {originalPhoto ? (
             <div className="space-y-4 max-w-sm mx-auto">
               <div className="aspect-square rounded-2xl overflow-hidden bg-white border border-[#E6D5C3] p-2 shadow-inner">
-                <img src={originalPhoto} alt="Product Preview" className="w-full h-full object-contain" />
+                <img src={originalPhoto} alt={isHi ? 'उत्पाद पूर्वावलोकन' : 'Product Preview'} className="w-full h-full object-contain" />
               </div>
               <div className="flex gap-2 justify-center">
                 <label className="px-4 py-2 text-xs font-bold text-[#3E2723] bg-[#FAF9F7] border border-[#E6D5C3] hover:bg-[#F5F1EE] rounded-xl cursor-pointer">
-                  Change Photo
+                  {isHi ? 'फ़ोटो बदलें' : 'Change Photo'}
                   <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
                 </label>
                 <button
@@ -544,7 +582,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                   onClick={() => setStep(2)}
                   className="px-6 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  Enhance in Studio <ArrowRight className="w-4 h-4" />
+                  {isHi ? 'स्टूडियो में निखारें' : 'Enhance in Studio'} <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -552,8 +590,10 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             <div className="p-8 border-2 border-dashed border-[#8B5E34]/40 rounded-2xl bg-[#FAF9F7] space-y-4 max-w-md mx-auto">
               <label className="inline-flex flex-col items-center justify-center p-6 bg-white border border-[#E6D5C3] rounded-2xl shadow-xs hover:border-[#8B5E34] cursor-pointer transition-all">
                 <Upload className="w-8 h-8 text-[#8B5E34] mb-2" />
-                <span className="text-sm font-bold text-[#3E2723]">Upload / Take Photo</span>
-                <span className="text-[11px] text-[#8C7355] mt-0.5">Supports JPG, PNG, WEBP from camera or gallery</span>
+                <span className="text-sm font-bold text-[#3E2723]">{isHi ? 'फ़ोटो अपलोड / कैप्चर करें' : 'Upload / Take Photo'}</span>
+                <span className="text-[11px] text-[#8C7355] mt-0.5">
+                  {isHi ? 'कैमरा या गैलरी से JPG, PNG, WEBP समर्थित' : 'Supports JPG, PNG, WEBP from camera or gallery'}
+                </span>
                 <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePhotoUpload} />
               </label>
             </div>
@@ -565,7 +605,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={handleSafeCancel}
               className="text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] cursor-pointer"
             >
-              Cancel to Dashboard
+              {isHi ? 'रद्द करें और डैशबोर्ड पर लौटें' : 'Cancel to Dashboard'}
             </button>
           </div>
         </div>
@@ -593,10 +633,12 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
           <div className="flex items-center justify-between pb-3 border-b border-[#E6D5C3]">
             <div>
               <h3 className="text-lg font-bold font-serif text-[#3E2723] flex items-center gap-2">
-                <Mic className="w-5 h-5 text-[#8B5E34]" /> Text Identification & Voice Input
+                <Mic className="w-5 h-5 text-[#8B5E34]" /> {isHi ? 'पाठ पहचान और वॉइस इनपुट' : 'Text Identification & Voice Input'}
               </h3>
               <p className="text-xs text-[#8C7355]">
-                Speak or type naturally in Hindi, Gujarati, English, or any Indian language. Our AI converts your voice directly into text and structures your listing.
+                {isHi
+                  ? 'हिंदी, गुजराती, अंग्रेज़ी या किसी भी भारतीय भाषा में बोलें या लिखें। हमारा AI आपकी आवाज़ को सीधे टेक्स्ट और लिस्टिंग में बदलता है।'
+                  : 'Speak or type naturally in Hindi, Gujarati, English, or any Indian language. Our AI converts your voice directly into text and structures your listing.'}
               </p>
             </div>
             <button
@@ -604,7 +646,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={handleSafeCancel}
               className="text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] px-2.5 py-1 rounded-md hover:bg-[#FAF9F7]"
             >
-              Exit
+              {isHi ? 'बाहर निकलें' : 'Exit'}
             </button>
           </div>
 
@@ -614,7 +656,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-900">
-                  <span className="font-bold block">AI Processing Notice</span>
+                  <span className="font-bold block">{isHi ? 'AI प्रोसेसिंग सूचना' : 'AI Processing Notice'}</span>
                   <span>{step3Error}</span>
                 </div>
               </div>
@@ -624,14 +666,14 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                   onClick={handleGenerateListing}
                   className="px-3 py-1.5 bg-[#8B5E34] text-white text-xs font-bold rounded-lg shadow-xs hover:bg-[#734B26] transition-colors cursor-pointer"
                 >
-                  🔄 Retry AI Identification
+                  {isHi ? '🔄 AI पहचान पुनः आज़माएँ' : '🔄 Retry AI Identification'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setStep(4)}
                   className="px-3 py-1.5 bg-white border border-amber-300 text-amber-900 text-xs font-bold rounded-lg hover:bg-amber-100 transition-colors cursor-pointer"
                 >
-                  Continue to Step 4 Manually →
+                  {isHi ? 'चरण 4 पर मैन्युअल रूप से जाएँ →' : 'Continue to Step 4 Manually →'}
                 </button>
               </div>
             </div>
@@ -644,10 +686,12 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={() => setIsVoiceModalOpen(true)}
               className="inline-flex items-center gap-2 px-6 py-3.5 bg-[#8B5E34] hover:bg-[#734B26] text-white font-bold text-sm rounded-2xl shadow-md transition-all hover:scale-105 cursor-pointer"
             >
-              <Mic className="w-5 h-5" /> 🎙️ Open Voice-to-Text Recorder
+              <Mic className="w-5 h-5" /> {isHi ? '🎙️ वॉइस-टू-टेक्स्ट रिकॉर्डर खोलें' : '🎙️ Open Voice-to-Text Recorder'}
             </button>
             <p className="text-xs text-[#6D5843]">
-              Supports Hindi, English, Gujarati, Marathi, Bengali, Tamil, Telugu with real-time transcription.
+              {isHi
+                ? 'रियल-टाइम ट्रांसक्रिप्शन के साथ हिंदी, अंग्रेज़ी, गुजराती, मराठी, बंगाली, तमिल, तेलुगु समर्थित।'
+                : 'Supports Hindi, English, Gujarati, Marathi, Bengali, Tamil, Telugu with real-time transcription.'}
             </p>
           </div>
 
@@ -655,10 +699,10 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#8B5E34] uppercase tracking-wider block">
-                Craft Description & Transcript
+                {isHi ? 'शिल्प विवरण और ट्रांसक्रिप्ट' : 'Craft Description & Transcript'}
               </label>
               <span className="text-[11px] text-[#8C7355]">
-                {voiceText.length} characters
+                {voiceText.length} {isHi ? 'अक्षर' : 'characters'}
               </span>
             </div>
             <textarea
@@ -667,7 +711,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                 setVoiceText(e.target.value);
                 if (step3Error) setStep3Error('');
               }}
-              placeholder="e.g. This is a handwoven Kala cotton dupatta made with organic indigo and madder dyes. It took 14 hours on a traditional pit loom with mirror embroidery..."
+              placeholder={
+                isHi
+                  ? 'उदा. यह जैविक नील और मजीठ रंगों से बना हाथ से बुना काला कॉटन दुपट्टा है। पारंपरिक पिट लूम और मिरर कढ़ाई में 14 घंटे लगे...'
+                  : 'e.g. This is a handwoven Kala cotton dupatta made with organic indigo and madder dyes. It took 14 hours on a traditional pit loom with mirror embroidery...'
+              }
               rows={4}
               className="w-full p-3.5 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723]"
             />
@@ -678,7 +726,9 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             <div className="p-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl text-xs text-[#8C7355] flex items-center gap-2">
               <HelpCircle className="w-4 h-4 text-[#8B5E34] shrink-0" />
               <span>
-                💡 Speak or type a craft description above to let AI structure your title and tags, or click <strong>"Continue to Step 4 (Manual Entry)"</strong> to enter details manually.
+                {isHi
+                  ? '💡 AI द्वारा शीर्षक और टैग तैयार करने के लिए ऊपर शिल्प का विवरण बोलें या लिखें, या मैन्युअल रूप से विवरण दर्ज करने के लिए "AI छोड़ें और मैन्युअल दर्ज करें" पर क्लिक करें।'
+                  : '💡 Speak or type a craft description above to let AI structure your title and tags, or click "Skip AI & Enter Manually" to enter details manually.'}
               </span>
             </div>
           )}
@@ -688,14 +738,18 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-center justify-between gap-3 text-xs text-blue-900">
               <div className="flex items-center gap-2">
                 <RefreshCw className="w-4 h-4 animate-spin text-blue-700" />
-                <span>AI is analyzing your craft description, identifying materials, and generating bilingual copy...</span>
+                <span>
+                  {isHi
+                    ? 'AI आपके शिल्प विवरण का विश्लेषण कर सामग्री पहचान रहा है और द्विभाषी विवरण बना रहा है...'
+                    : 'AI is analyzing your craft description, identifying materials, and generating bilingual copy...'}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsGeneratingListing(false)}
                 className="px-2.5 py-1 bg-white border border-blue-300 text-blue-800 rounded-lg font-bold hover:bg-blue-100"
               >
-                Cancel
+                {isHi ? 'रद्द करें' : 'Cancel'}
               </button>
             </div>
           )}
@@ -708,14 +762,14 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                 onClick={() => setStep(2)}
                 className="px-4 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] hover:bg-[#FAF9F7] rounded-xl transition-all cursor-pointer"
               >
-                ← Previous: Photo Studio
+                {isHi ? '← पिछला: फ़ोटो स्टूडियो' : '← Previous: Photo Studio'}
               </button>
               <button
                 type="button"
                 onClick={handleSafeCancel}
                 className="px-3 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] transition-colors cursor-pointer"
               >
-                Exit
+                {isHi ? 'बाहर निकलें' : 'Exit'}
               </button>
             </div>
 
@@ -732,7 +786,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                 }}
                 className="px-4 py-2.5 text-xs font-bold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl transition-colors cursor-pointer"
               >
-                Skip AI & Enter Manually →
+                {isHi ? 'AI छोड़ें और मैन्युअल दर्ज करें →' : 'Skip AI & Enter Manually →'}
               </button>
 
               {/* AI Generation Button */}
@@ -744,11 +798,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               >
                 {isGeneratingListing ? (
                   <>
-                    <RefreshCw className="w-4 h-4 animate-spin" /> AI Organizing Listing...
+                    <RefreshCw className="w-4 h-4 animate-spin" /> {isHi ? 'AI लिस्टिंग तैयार कर रहा है...' : 'AI Organizing Listing...'}
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4 text-white" /> Generate AI Product Listing →
+                    <Sparkles className="w-4 h-4 text-white" /> {isHi ? 'AI उत्पाद लिस्टिंग बनाएँ →' : 'Generate AI Product Listing →'}
                   </>
                 )}
               </button>
@@ -763,10 +817,12 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
           <div className="flex items-center justify-between pb-3 border-b border-[#E6D5C3]">
             <div>
               <h3 className="text-lg font-bold font-serif text-[#3E2723] flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#8B5E34]" /> Review Your Listing Details
+                <Sparkles className="w-5 h-5 text-[#8B5E34]" /> {isHi ? 'अपनी लिस्टिंग विवरण की समीक्षा करें' : 'Review Your Listing Details'}
               </h3>
               <p className="text-xs text-[#8C7355]">
-                Review or edit title, materials, craft technique, and bilingual descriptions.
+                {isHi
+                  ? 'शीर्षक, सामग्री, शिल्प तकनीक और द्विभाषी विवरण की समीक्षा या संपादन करें।'
+                  : 'Review or edit title, materials, craft technique, and bilingual descriptions.'}
               </p>
             </div>
             <button
@@ -774,24 +830,24 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={handleSafeCancel}
               className="text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] px-2.5 py-1 rounded-md hover:bg-[#FAF9F7]"
             >
-              Exit
+              {isHi ? 'बाहर निकलें' : 'Exit'}
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="sm:col-span-2">
-              <label className="font-bold text-[#8B5E34] block mb-1">Product Title *</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'उत्पाद शीर्षक *' : 'Product Title *'}</label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Handwoven Pashmina Shawl with Sozni Needlework"
+                placeholder={isHi ? 'उदा. सोज़नी कढ़ाई के साथ हाथ से बुनी पश्मीना शॉल' : 'e.g. Handwoven Pashmina Shawl with Sozni Needlework'}
                 className="w-full p-2.5 bg-white border border-[#E6D5C3] rounded-xl font-bold text-[#3E2723]"
               />
             </div>
 
             <div>
-              <label className="font-bold text-[#8B5E34] block mb-1">Craft Category *</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'शिल्प श्रेणी *' : 'Craft Category *'}</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ProductCategory)}
@@ -799,14 +855,14 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {translateCategory(cat, language)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="font-bold text-[#8B5E34] block mb-1">Available Stock / Quantity</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'उपलब्ध स्टॉक / मात्रा' : 'Available Stock / Quantity'}</label>
               <input
                 type="number"
                 min="0"
@@ -820,7 +876,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             </div>
 
             <div>
-              <label className="font-bold text-[#8B5E34] block mb-1">Fulfillment Mode & Prep Time</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'पूर्ति मोड और तैयारी समय' : 'Fulfillment Mode & Prep Time'}</label>
               <div className="flex items-center gap-3 p-2 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl">
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-[#3E2723] cursor-pointer">
                   <input
@@ -829,10 +885,10 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                     onChange={(e) => setMadeToOrder(e.target.checked)}
                     className="accent-[#8B5E34] cursor-pointer"
                   />
-                  <span>Made to Order</span>
+                  <span>{isHi ? 'ऑर्डर पर निर्मित' : 'Made to Order'}</span>
                 </label>
                 <div className="flex items-center gap-1 ml-auto">
-                  <span className="text-[11px] text-[#8C7355]">Prep (hrs):</span>
+                  <span className="text-[11px] text-[#8C7355]">{isHi ? 'तैयारी (घंटे):' : 'Prep (hrs):'}</span>
                   <input
                     type="number"
                     min="4"
@@ -846,29 +902,29 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
             </div>
 
             <div>
-              <label className="font-bold text-[#8B5E34] block mb-1">Materials Used *</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'प्रयुक्त सामग्री *' : 'Materials Used *'}</label>
               <input
                 type="text"
                 value={materials}
                 onChange={(e) => setMaterials(e.target.value)}
-                placeholder="e.g. Organic Kala cotton, natural madder and indigo dyes"
+                placeholder={isHi ? 'उदा. जैविक काला कॉटन, प्राकृतिक मजीठ और नील रंग' : 'e.g. Organic Kala cotton, natural madder and indigo dyes'}
                 className="w-full p-2.5 bg-white border border-[#E6D5C3] rounded-xl text-[#3E2723]"
               />
             </div>
 
             <div>
-              <label className="font-bold text-[#8B5E34] block mb-1">Craft Technique / Heritage Lineage</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'शिल्प तकनीक / पारंपरिक विरासत' : 'Craft Technique / Heritage Lineage'}</label>
               <input
                 type="text"
                 value={craftTechnique}
                 onChange={(e) => setCraftTechnique(e.target.value)}
-                placeholder="e.g. Traditional Pit Loom Weaving"
+                placeholder={isHi ? 'उदा. पारंपरिक पिट लूम बुनाई' : 'e.g. Traditional Pit Loom Weaving'}
                 className="w-full p-2.5 bg-white border border-[#E6D5C3] rounded-xl text-[#3E2723]"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="font-bold text-[#8B5E34] block mb-1">English Customer Description *</label>
+              <label className="font-bold text-[#8B5E34] block mb-1">{isHi ? 'अंग्रेज़ी ग्राहक विवरण *' : 'English Customer Description *'}</label>
               <textarea
                 value={descriptionEnglish}
                 onChange={(e) => setDescriptionEnglish(e.target.value)}
@@ -889,7 +945,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
 
             {/* Tags */}
             <div className="sm:col-span-2 space-y-1.5">
-              <label className="font-bold text-[#8B5E34] block">Search Tags</label>
+              <label className="font-bold text-[#8B5E34] block">{isHi ? 'खोज टैग (Search Tags)' : 'Search Tags'}</label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {tags.map((t, idx) => (
                   <span
@@ -914,7 +970,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                       handleAddTag();
                     }
                   }}
-                  placeholder="Add custom tag (e.g. eco-friendly)..."
+                  placeholder={isHi ? 'कस्टम टैग जोड़ें (उदा. eco-friendly)...' : 'Add custom tag (e.g. eco-friendly)...'}
                   className="flex-1 p-2 bg-white border border-[#E6D5C3] rounded-xl text-[#3E2723]"
                 />
                 <button
@@ -922,7 +978,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                   onClick={handleAddTag}
                   className="px-4 py-2 bg-[#FAF9F7] border border-[#E6D5C3] text-[#3E2723] hover:bg-[#F5F1EE] font-bold text-xs rounded-xl cursor-pointer"
                 >
-                  + Add Tag
+                  {isHi ? '+ टैग जोड़ें' : '+ Add Tag'}
                 </button>
               </div>
             </div>
@@ -934,7 +990,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={() => setStep(3)}
               className="px-4 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] cursor-pointer"
             >
-              ← Back to Text Identification
+              {isHi ? '← पाठ पहचान पर वापस जाएँ' : '← Back to Text Identification'}
             </button>
             <button
               type="button"
@@ -944,7 +1000,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               }}
               className="flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs cursor-pointer"
             >
-              Continue to Fair Pricing →
+              {isHi ? 'उचित मूल्य निर्धारण पर जाएँ →' : 'Continue to Fair Pricing →'}
             </button>
           </div>
         </div>
@@ -956,10 +1012,12 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
           <div className="flex items-center justify-between pb-3 border-b border-[#E6D5C3]">
             <div>
               <h3 className="text-lg font-bold font-serif text-[#3E2723] flex items-center gap-2">
-                <IndianRupee className="w-5 h-5 text-[#8B5E34]" /> AI Fair Pricing & Instant Publish
+                <IndianRupee className="w-5 h-5 text-[#8B5E34]" /> {isHi ? 'AI उचित मूल्य निर्धारण और त्वरित प्रकाशन' : 'AI Fair Pricing & Instant Publish'}
               </h3>
               <p className="text-xs text-[#8C7355]">
-                KalaKriti benchmarks artisan labor, material costs, and market rates so you always earn a fair wage.
+                {isHi
+                  ? 'कलाकृति कारीगर के श्रम, सामग्री लागत और बाज़ार दरों का आकलन करता है ताकि आपको हमेशा उचित पारिश्रमिक मिले।'
+                  : 'KalaKriti benchmarks artisan labor, material costs, and market rates so you always earn a fair wage.'}
               </p>
             </div>
             <button
@@ -967,7 +1025,7 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={handleSafeCancel}
               className="text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] px-2.5 py-1 rounded-md hover:bg-[#FAF9F7]"
             >
-              Exit
+              {isHi ? 'बाहर निकलें' : 'Exit'}
             </button>
           </div>
 
@@ -975,11 +1033,11 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
           <div className="p-5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34] flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> AI Recommended Price
+                <Sparkles className="w-3.5 h-3.5" /> {isHi ? 'AI अनुशंसित मूल्य' : 'AI Recommended Price'}
               </span>
               {isCalculatingPrice && (
                 <span className="text-xs text-[#8B5E34] flex items-center gap-1">
-                  <RefreshCw className="w-3 h-3 animate-spin" /> Calculating fair rate...
+                  <RefreshCw className="w-3 h-3 animate-spin" /> {isHi ? 'उचित दर की गणना हो रही है...' : 'Calculating fair rate...'}
                 </span>
               )}
             </div>
@@ -989,19 +1047,19 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
                 ₹{suggestedPrice.toLocaleString('en-IN')}
               </span>
               <span className="text-xs text-[#8C7355]">
-                (Recommended Range: ₹{minPrice.toLocaleString('en-IN')} – ₹{maxPrice.toLocaleString('en-IN')})
+                ({isHi ? 'अनुशंसित सीमा:' : 'Recommended Range:'} ₹{minPrice.toLocaleString('en-IN')} – ₹{maxPrice.toLocaleString('en-IN')})
               </span>
             </div>
 
             <p className="text-xs text-[#6D5843] leading-relaxed italic">
-              "{pricingReasoning}"
+              "{pricingReasoning || defaultReasoning}"
             </p>
           </div>
 
           {/* Artisan Final Set Price Input */}
           <div className="space-y-2">
             <label className="text-xs font-bold text-[#8B5E34] uppercase tracking-wider block">
-              Set Your Final Retail Selling Price (₹) *
+              {isHi ? 'अपना अंतिम खुदरा विक्रय मूल्य (₹) निर्धारित करें *' : 'Set Your Final Retail Selling Price (₹) *'}
             </label>
             <div className="relative max-w-xs">
               <span className="absolute left-3.5 top-2.5 text-base font-bold text-[#3E2723]">₹</span>
@@ -1014,7 +1072,9 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               />
             </div>
             <p className="text-[11px] text-[#8C7355]">
-              100% of this sale goes to your registered UPI ID ({artisanProfile.upiId}) upon delivery.
+              {isHi
+                ? `डिलीवरी के बाद इस बिक्री का 100% सीधे आपकी पंजीकृत UPI आईडी (${artisanProfile.upiId}) पर जाता है।`
+                : `100% of this sale goes to your registered UPI ID (${artisanProfile.upiId}) upon delivery.`}
             </p>
           </div>
 
@@ -1028,8 +1088,8 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               )}
             </div>
             <div>
-              <h4 className="font-bold text-sm text-[#3E2723]">{name || 'Your Product'}</h4>
-              <p className="text-xs text-[#8C7355]">{category} · {artisanProfile.name}</p>
+              <h4 className="font-bold text-sm text-[#3E2723]">{name || (isHi ? 'आपका उत्पाद' : 'Your Product')}</h4>
+              <p className="text-xs text-[#8C7355]">{translateCategory(category, language)} · {artisanProfile.name}</p>
               <p className="text-xs font-bold text-[#8B5E34] mt-0.5">₹{price.toLocaleString('en-IN')}</p>
             </div>
           </div>
@@ -1047,14 +1107,14 @@ export const AddProductWizard: React.FC<AddProductWizardProps> = ({
               onClick={() => setStep(4)}
               className="px-4 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] cursor-pointer"
             >
-              ← Back to Review
+              {isHi ? '← समीक्षा पर वापस जाएँ' : '← Back to Review'}
             </button>
             <button
               type="button"
               onClick={handlePublish}
               className="flex items-center gap-2 px-8 py-3 text-sm font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-md hover:scale-[1.02] transition-all cursor-pointer"
             >
-              <Check className="w-4 h-4" /> Publish Product to KalaKriti Marketplace
+              <Check className="w-4 h-4" /> {isHi ? 'कलाकृति बाज़ार में उत्पाद प्रकाशित करें' : 'Publish Product to KalaKriti Marketplace'}
             </button>
           </div>
         </div>

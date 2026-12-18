@@ -293,7 +293,7 @@ export const ReturnExchangeModal: React.FC<ReturnExchangeModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold">Original UPI</span>
+                    <span className="font-bold">{language === 'hi' ? 'मूल UPI' : 'Original UPI'}</span>
                     <input
                       type="radio"
                       name="refund_opt"
@@ -316,7 +316,7 @@ export const ReturnExchangeModal: React.FC<ReturnExchangeModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold">Bank Account</span>
+                    <span className="font-bold">{language === 'hi' ? 'बैंक खाता' : 'Bank Account'}</span>
                     <input
                       type="radio"
                       name="refund_opt"
@@ -339,7 +339,7 @@ export const ReturnExchangeModal: React.FC<ReturnExchangeModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold">KalaKriti Credit</span>
+                    <span className="font-bold">{language === 'hi' ? 'कलाकृति क्रेडिट' : 'KalaKriti Credit'}</span>
                     <input
                       type="radio"
                       name="refund_opt"
@@ -381,11 +381,15 @@ export const ReturnExchangeModal: React.FC<ReturnExchangeModalProps> = ({
               </span>
             </div>
             <p className="text-[#6D5843] pt-1">
-              <strong>{order.shippingDetails?.fullName || 'Valued Customer'}</strong> ({order.shippingDetails?.phone || 'N/A'})
+              <strong>
+                {order.shippingDetails?.fullName || (language === 'hi' ? 'सम्मानित ग्राहक' : 'Valued Customer')}
+              </strong>{' '}
+              ({order.shippingDetails?.phone || 'N/A'})
             </p>
             <p className="text-[#8C7355] text-[11px]">
-              {order.shippingDetails?.addressLine1 || 'Registered Address'}, {order.shippingDetails?.city || ''},{' '}
-              {order.shippingDetails?.state || ''}{order.shippingDetails?.pincode ? ` - ${order.shippingDetails.pincode}` : ''}
+              {order.shippingDetails?.addressLine1 || (language === 'hi' ? 'पंजीकृत पता' : 'Registered Address')},{' '}
+              {order.shippingDetails?.city || ''}, {order.shippingDetails?.state || ''}
+              {order.shippingDetails?.pincode ? ` - ${order.shippingDetails.pincode}` : ''}
             </p>
           </div>
 

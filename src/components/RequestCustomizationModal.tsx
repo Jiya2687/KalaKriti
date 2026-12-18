@@ -234,7 +234,11 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
       }, 2000);
     } catch (err: any) {
       console.error('[Supabase Error] Failed to submit customization request:', err);
-      setErrorMsg('Unable to send customization request. Please try again.');
+      setErrorMsg(
+        language === 'hi'
+          ? 'कस्टमाइज़ेशन अनुरोध भेजने में असमर्थ। कृपया पुनः प्रयास करें।'
+          : 'Unable to send customization request. Please try again.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -586,10 +590,18 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
                     />
                     <div>
                       <p className="text-xs font-semibold text-[#3E2723]">
-                        {imageFile ? imageFile.name : 'Reference image attached'}
+                        {imageFile
+                          ? imageFile.name
+                          : language === 'hi'
+                          ? 'संदर्भ छवि संलग्न है'
+                          : 'Reference image attached'}
                       </p>
                       <p className="text-[11px] text-[#8C7355]">
-                        {imageFile ? `${(imageFile.size / 1024).toFixed(1)} KB` : 'Ready to upload'}
+                        {imageFile
+                          ? `${(imageFile.size / 1024).toFixed(1)} KB`
+                          : language === 'hi'
+                          ? 'अपलोड के लिए तैयार'
+                          : 'Ready to upload'}
                       </p>
                     </div>
                   </div>
@@ -613,7 +625,9 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
                   <span className="text-xs font-semibold text-[#3E2723]">
                     {language === 'hi' ? 'संदर्भ फोटो या डिज़ाइन स्केच अपलोड करें' : 'Upload photo or motif reference'}
                   </span>
-                  <span className="text-[10px] text-[#8C7355] mt-0.5">PNG, JPG up to 5MB</span>
+                  <span className="text-[10px] text-[#8C7355] mt-0.5">
+                    {language === 'hi' ? '5MB तक PNG, JPG' : 'PNG, JPG up to 5MB'}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
@@ -663,7 +677,7 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
                     value={customerName}
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. Radhika Sharma"
+                    placeholder={language === 'hi' ? 'उदा. राधिका शर्मा' : 'e.g. Radhika Sharma'}
                     className="w-full p-2 bg-white border border-[#E6D5C3] rounded-lg text-xs text-[#3E2723]"
                   />
                 </div>

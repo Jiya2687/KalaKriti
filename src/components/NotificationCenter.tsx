@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppNotification } from '../types';
-import { Bell, Package, Truck, CheckCheck, MessageSquare, ShoppingBag, ArrowRight } from 'lucide-react';
+import { Bell, Package, Truck, CheckCheck, ShoppingBag, ArrowRight } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 interface NotificationCenterProps {
   notifications: AppNotification[];
@@ -17,8 +18,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onClose,
   onMarkAllRead,
   onNotificationClick,
-  currentRole,
 }) => {
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
+
   if (!isOpen) return null;
 
   const getIcon = (type: AppNotification['type']) => {
@@ -43,9 +46,11 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         <div className="flex items-center justify-between px-5 py-4 bg-[#FAF9F7] border-b border-[#E6D5C3]">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-[#8B5E34]" />
-            <h3 className="font-bold font-serif text-[#3E2723] text-sm">Notifications & Order Alerts</h3>
+            <h3 className="font-bold font-serif text-[#3E2723] text-sm">
+              {isHi ? 'सूचनाएँ और ऑर्डर अलर्ट' : 'Notifications & Order Alerts'}
+            </h3>
             <span className="text-[10px] font-bold bg-[#8B5E34] text-white px-2 py-0.5 rounded-full">
-              {notifications.filter((n) => !n.read).length} new
+              {notifications.filter((n) => !n.read).length} {isHi ? 'नई' : 'new'}
             </span>
           </div>
 
@@ -56,7 +61,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 onClick={onMarkAllRead}
                 className="text-[11px] font-semibold text-[#8B5E34] hover:underline"
               >
-                Mark all read
+                {isHi ? 'सभी पढ़ा हुआ चिह्नित करें' : 'Mark all read'}
               </button>
             )}
             <button
@@ -74,7 +79,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           {notifications.length === 0 ? (
             <div className="py-12 text-center text-xs text-[#8C7355]">
               <Bell className="w-8 h-8 mx-auto text-[#E6D5C3] mb-2" />
-              No notifications yet.
+              {isHi ? 'अभी तक कोई सूचना नहीं है।' : 'No notifications yet.'}
             </div>
           ) : (
             notifications.map((notif) => (
@@ -101,10 +106,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-[#8C7355] mt-1.5 font-mono">
                     <span>
-                      {new Date(notif.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} · {new Date(notif.timestamp).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      {new Date(notif.timestamp).toLocaleTimeString(isHi ? 'hi-IN' : 'en-IN', { hour: '2-digit', minute: '2-digit' })} · {new Date(notif.timestamp).toLocaleDateString(isHi ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short' })}
                     </span>
                     <span className="text-[#8B5E34] font-semibold flex items-center gap-0.5">
-                      View Details <ArrowRight className="w-2.5 h-2.5" />
+                      {isHi ? 'विवरण देखें' : 'View Details'} <ArrowRight className="w-2.5 h-2.5" />
                     </span>
                   </div>
                 </div>

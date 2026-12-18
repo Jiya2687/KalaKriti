@@ -1712,23 +1712,26 @@ ${JSON.stringify(compactCatalog)}`;
   // ============================================================================
   app.post("/api/gemini/generate-listing", async (req, res) => {
     try {
-      const { description, categoryHint } = req.body;
+      const { description, categoryHint, language } = req.body;
       if (!description) {
         return res.status(400).json({ error: "Description is required" });
       }
+      const isHi = language === "hi";
 
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
-          name: description.split(".")[0]?.slice(0, 45) || "Handcrafted Heritage Product",
+          name: description.split(".")[0]?.slice(0, 45) || (isHi ? "हस्तनिर्मित विरासत उत्पाद" : "Handcrafted Heritage Product"),
           category: categoryHint || "Textiles & Weaving",
-          materials: "Natural cotton, organic vegetable dyes",
-          color: "Traditional earthen tones",
-          craftTechnique: "Handwoven / Handcrafted",
+          materials: isHi ? "प्राकृतिक कपास, जैविक वनस्पति रंग" : "Natural cotton, organic vegetable dyes",
+          color: isHi ? "पारंपरिक मिट्टी के रंग" : "Traditional earthen tones",
+          craftTechnique: isHi ? "हथकरघा / हस्तनिर्मित" : "Handwoven / Handcrafted",
           descriptionEnglish: `Exquisitely handcrafted by traditional Indian artisans. ${description}. Designed with authentic cultural motifs and made with sustainable, durable materials.`,
           descriptionHindi: `पारंपरिक भारतीय कारीगरों द्वारा हस्तनिर्मित। ${description}। प्रामाणिक सांस्कृतिक रूपांकनों के साथ टिकाऊ सामग्रियों से तैयार किया गया।`,
           tags: ["handmade", "authentic-craft", "traditional", "artisan-made", "sustainable", "kalakriti"],
           estimatedLaborHours: 14,
-          careInstructions: "Dry clean or gentle hand wash in cold water with mild detergent.",
+          careInstructions: isHi
+            ? "ड्राई क्लीन करें या हल्के डिटर्जेंट के साथ ठंडे पानी में धीरे से हाथ से धोएं।"
+            : "Dry clean or gentle hand wash in cold water with mild detergent.",
         });
       }
 
@@ -1739,7 +1742,8 @@ Analyze this artisan's spoken or written product description:
 ${categoryHint ? `Category hint: "${categoryHint}"` : ""}
 
 Extract and generate a complete, high-converting, respectful product listing in valid JSON.
-The listing must respect traditional craftsmanship, highlight natural materials, and provide both polished English and Hindi descriptions.`;
+The listing must respect traditional craftsmanship, highlight natural materials, and provide both polished English ("descriptionEnglish") and natural Hindi ("descriptionHindi" in Devanagari script) descriptions.
+${isHi ? 'Also provide "materials", "color", "craftTechnique", and "careInstructions" in natural Hindi (keep "category" strictly as one of the English enum values).' : ""}`;
 
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
@@ -1774,14 +1778,15 @@ The listing must respect traditional craftsmanship, highlight natural materials,
 
   app.post("/api/gemini/analyze-product-image", async (req, res) => {
     try {
-      const { imageBase64, artisanCraft, artisanLocation, productName, materials } = req.body;
+      const { imageBase64, artisanCraft, artisanLocation, productName, materials, language } = req.body;
       if (!imageBase64) {
         return res.status(400).json({ error: "Product image is required" });
       }
+      const isHi = language === "hi";
 
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
-          name: productName?.trim() || "Handcrafted Heritage Artisan Craft",
+          name: productName?.trim() || (isHi ? "हस्तनिर्मित विरासत शिल्प" : "Handcrafted Heritage Artisan Craft"),
           category: artisanCraft
             ? artisanCraft.includes("Pashmina") || artisanCraft.includes("Weaving")
               ? "Textiles & Weaving"
@@ -1795,18 +1800,22 @@ The listing must respect traditional craftsmanship, highlight natural materials,
               ? "Woodwork"
               : "Home Decor"
             : "Home Decor",
-          materials: materials?.trim() || "Authentic natural materials, organic mineral pigments",
-          color: "Warm terracotta and natural artisan pigments",
-          craftTechnique: artisanCraft || "Traditional Indian Handmade Technique",
+          materials: materials?.trim() || (isHi ? "प्रामाणिक प्राकृतिक सामग्री, जैविक खनिज रंग" : "Authentic natural materials, organic mineral pigments"),
+          color: isHi ? "गर्म टेराकोटा और प्राकृतिक कारीगर रंग" : "Warm terracotta and natural artisan pigments",
+          craftTechnique: artisanCraft || (isHi ? "पारंपरिक भारतीय हस्तनिर्मित तकनीक" : "Traditional Indian Handmade Technique"),
           descriptionEnglish: `Exquisitely hand-crafted by master Indian artisans with time-honored heritage techniques. Built with ${materials?.trim() || "sustainable raw materials"} and fine attention to cultural motifs, perfect for modern living and cultural connoisseurs.`,
           descriptionHindi: `भारतीय मास्टर कारीगरों द्वारा पारंपरिक विरासत तकनीकों से निर्मित उत्कृष्ट हस्तशिल्प। ${materials?.trim() ? materials.trim() + " जैसी" : "प्राकृतिक और"} टिकाऊ सामग्रियों से बना यह उत्पाद आपके घर के लिए एक आदर्श सांस्कृतिक आभूषण है।`,
           tags: ["handmade", "artisancrafted", "indianheritage", "sustainable", "kalakriti", "traditional"],
           suggestedPrice: 1850,
           minPrice: 1400,
           maxPrice: 2400,
-          pricingReasoning: "Fair artisan remuneration based on 14+ hours of manual labor, natural raw materials, and fair-trade market benchmarks.",
+          pricingReasoning: isHi
+            ? "14+ घंटे के हस्त-श्रम, प्राकृतिक कच्चे माल और निष्पक्ष व्यापार बाजार मानकों के आधार पर उचित कारीगर पारिश्रमिक।"
+            : "Fair artisan remuneration based on 14+ hours of manual labor, natural raw materials, and fair-trade market benchmarks.",
           estimatedLaborHours: 14,
-          careInstructions: "Wipe with a soft dry cloth. Keep away from excessive moisture and harsh chemicals.",
+          careInstructions: isHi
+            ? "मुलायम सूखे कपड़े से पोंछें। अत्यधिक नमी और कठोर रसायनों से दूर रखें।"
+            : "Wipe with a soft dry cloth. Keep away from excessive moisture and harsh chemicals.",
           quantity: 5,
         });
       }
@@ -1826,7 +1835,10 @@ ${productName ? `The artisan provided the Product Name: "${productName}". Keep o
 ${materials ? `The artisan provided the Materials Used: "${materials}". Keep or enrich this list of materials.` : ""}
 ${artisanCraft ? `Artisan's primary craft domain: "${artisanCraft}"` : ""}
 ${artisanLocation ? `Artisan's location: "${artisanLocation}"` : ""}
-Categorize strictly into ONE of: "Textiles & Weaving", "Pottery & Ceramics", "Jewelry", "Woodwork", "Metalwork", "Home Decor", "Paintings & Art". Output valid JSON matching the schema.`;
+Categorize strictly into ONE of: "Textiles & Weaving", "Pottery & Ceramics", "Jewelry", "Woodwork", "Metalwork", "Home Decor", "Paintings & Art".
+Provide polished "descriptionEnglish" and natural Devanagari "descriptionHindi".
+${isHi ? 'Write "pricingReasoning" and "careInstructions" in natural Hindi.' : ""}
+Output valid JSON matching the schema.`;
 
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
@@ -1881,13 +1893,16 @@ Categorize strictly into ONE of: "Textiles & Weaving", "Pottery & Ceramics", "Je
 
   app.post("/api/gemini/suggest-price", async (req, res) => {
     try {
-      const { name, category, materials, craftTechnique, description } = req.body;
+      const { name, category, materials, craftTechnique, description, language } = req.body;
+      const isHi = language === "hi";
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
           suggestedPrice: 1450,
           minPrice: 1100,
           maxPrice: 1850,
-          reasoning: "Fair artisan price considering raw material cost, skilled hand labor (approx. 12-16 hours), and fair trade market value in India.",
+          reasoning: isHi
+            ? "कच्चे माल की लागत, कुशल हस्त-श्रम (लगभग 12-16 घंटे) और भारत में निष्पक्ष व्यापार बाजार मूल्य को ध्यान में रखते हुए उचित कारीगर मूल्य।"
+            : "Fair artisan price considering raw material cost, skilled hand labor (approx. 12-16 hours), and fair trade market value in India.",
           materialCostEstimate: 450,
           artisanLaborWage: 750,
           packagingAndPlatform: 250,
@@ -1896,7 +1911,8 @@ Categorize strictly into ONE of: "Textiles & Weaving", "Pottery & Ceramics", "Je
 
       const ai = getGemini();
       const prompt = `You are a fair-trade pricing economist specializing in Indian handicrafts for KalaKriti.
-Product: "${name}", Category: "${category}", Materials: "${materials || "Handmade materials"}", Technique: "${craftTechnique || "Traditional handcraft"}", Description: "${description || ""}". Calculate a transparent INR pricing breakdown.`;
+Product: "${name}", Category: "${category}", Materials: "${materials || "Handmade materials"}", Technique: "${craftTechnique || "Traditional handcraft"}", Description: "${description || ""}". Calculate a transparent INR pricing breakdown.
+${isHi ? 'Write the "reasoning" explanation in natural Hindi (Devanagari script).' : ""}`;
 
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
@@ -1928,30 +1944,51 @@ Product: "${name}", Category: "${category}", Materials: "${materials || "Handmad
   // AI Business Insights grounded ONLY in real artisan figures passed in catalogSummary
   app.post("/api/gemini/insights", async (req, res) => {
     try {
-      const { catalogSummary, analyticsMetrics } = req.body;
+      const { catalogSummary, analyticsMetrics, language } = req.body;
+      const isHi = language === "hi";
       if (!process.env.GEMINI_API_KEY) {
         // Honest data-grounded heuristic insights if API key is missing
         const m = analyticsMetrics || {};
         const tips: string[] = [];
         if (!m.totalOrders) {
-          tips.push("Publish handcrafted products with clear photography and craft stories to earn your first verified orders.");
+          tips.push(
+            isHi
+              ? "अपने पहले सत्यापित ऑर्डर प्राप्त करने के लिए स्पष्ट फ़ोटो और शिल्प कहानियों के साथ हस्तशिल्प उत्पाद प्रकाशित करें।"
+              : "Publish handcrafted products with clear photography and craft stories to earn your first verified orders."
+          );
         } else {
           if (m.bestCategory) {
-            tips.push(`Your top category is ${m.bestCategory}. Add 2 complementary pieces in this category to lift repeat orders.`);
+            tips.push(
+              isHi
+                ? `आपकी शीर्ष श्रेणी ${m.bestCategory} है। बार-बार ऑर्डर बढ़ाने के लिए इस श्रेणी में 2 पूरक उत्पाद जोड़ें।`
+                : `Your top category is ${m.bestCategory}. Add 2 complementary pieces in this category to lift repeat orders.`
+            );
           }
           if (typeof m.conversionRate === "number" && m.totalViews > 0) {
             tips.push(
               m.conversionRate < 3
-                ? `Current view-to-order conversion is ${m.conversionRate.toFixed(1)}%. Adding care tips and multiple angles can improve checkout conversion.`
+                ? isHi
+                  ? `वर्तमान व्यू-टू-ऑर्डर रूपांतरण ${m.conversionRate.toFixed(1)}% है। देखभाल के सुझाव और कई कोणों की तस्वीरें जोड़ने से चेकआउट बढ़ सकता है।`
+                  : `Current view-to-order conversion is ${m.conversionRate.toFixed(1)}%. Adding care tips and multiple angles can improve checkout conversion.`
+                : isHi
+                ? `${m.totalViews} उत्पाद व्यूज़ पर मजबूत ${m.conversionRate.toFixed(1)}% रूपांतरण दर — त्योहारी सीजन के लिए स्टॉक अपडेट रखें।`
                 : `Strong ${m.conversionRate.toFixed(1)}% conversion rate across ${m.totalViews} product views — keep stock updated for peak seasons.`
             );
           }
           if (m.pendingOrders > 0) {
-            tips.push(`You have ${m.pendingOrders} active order(s) awaiting completion. Timely dispatch protects customer trust and repeat ratings.`);
+            tips.push(
+              isHi
+                ? `आपके पास ${m.pendingOrders} सक्रिय ऑर्डर हैं जो पूर्ण होने की प्रतीक्षा में हैं। समय पर प्रेषण ग्राहक विश्वास और रेटिंग की रक्षा करता है।`
+                : `You have ${m.pendingOrders} active order(s) awaiting completion. Timely dispatch protects customer trust and repeat ratings.`
+            );
           }
         }
         while (tips.length < 3) {
-          tips.push("Track monthly vs quarterly net earnings inside this ledger to plan raw material stock ahead of festivals.");
+          tips.push(
+            isHi
+              ? "त्योहारों से पहले कच्चे माल के स्टॉक की योजना बनाने के लिए इस बहीखाते में मासिक बनाम त्रैमासिक शुद्ध आय को ट्रैक करें।"
+              : "Track monthly vs quarterly net earnings inside this ledger to plan raw material stock ahead of festivals."
+          );
         }
         return res.json({ insights: tips.slice(0, 3), grounded: true });
       }
@@ -1961,7 +1998,8 @@ Product: "${name}", Category: "${category}", Materials: "${materials || "Handmad
 Base your 3 concise, actionable insights STRICTLY on these real artisan metrics — NEVER invent revenue, orders, or percentages not present here:
 ${catalogSummary || JSON.stringify(analyticsMetrics || {})}
 
-Provide exactly 3 concise actionable business tips (under 25 words each).`;
+Provide exactly 3 concise actionable business tips (under 25 words each).
+${isHi ? "Write all 3 insights strictly in natural Hindi (Devanagari script)." : "Write all 3 insights in clear English."}`;
 
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
@@ -1990,19 +2028,24 @@ Provide exactly 3 concise actionable business tips (under 25 words each).`;
   // Ask KalaKriti AI Chat (gemini-4-hydrogen without temperature)
   app.post("/api/gemini/chat", async (req, res) => {
     try {
-      const { message, history, userContext } = req.body;
+      const { message, history, userContext, language } = req.body;
       if (!message) {
         return res.status(400).json({ error: "Message is required" });
       }
+      const isHi = language === "hi";
 
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
-          reply: `Namaste! I am KalaKriti AI, your digital craft mentor and shopping guide. Regarding "${message}", KalaKriti connects Indian artisans and buyers with unique KK-ART / KK-2026 tracking, wishlist & verified purchase reviews, multilingual voice translation, and direct payments. Set GEMINI_API_KEY on the server for live conversational AI answers.`,
+          reply: isHi
+            ? `नमस्ते! मैं कलाकृति AI हूँ, आपकी डिजिटल शिल्प मार्गदर्शक। "${message}" के संबंध में — कलाकृति भारतीय कारीगरों और खरीदारों को अद्वितीय KK-ART / KK-2026 ट्रैकिंग, विशलिस्ट, सत्यापित समीक्षाओं, बहुभाषी वॉयस अनुवाद और सीधे UPI भुगतान के साथ जोड़ती है। लाइव संवादात्मक उत्तरों के लिए सर्वर पर GEMINI_API_KEY सेट करें।`
+            : `Namaste! I am KalaKriti AI, your digital craft mentor and shopping guide. Regarding "${message}", KalaKriti connects Indian artisans and buyers with unique KK-ART / KK-2026 tracking, wishlist & verified purchase reviews, multilingual voice translation, and direct payments. Set GEMINI_API_KEY on the server for live conversational AI answers.`,
         });
       }
 
       const ai = getGemini();
-      const systemInstruction = `You are "KalaKriti AI", a knowledgeable, empathetic assistant for the KalaKriti Indian artisan marketplace platform. Provide warm, helpful, concise guidance.`;
+      const systemInstruction = isHi
+        ? `You are "KalaKriti AI", a knowledgeable, empathetic assistant for the KalaKriti Indian artisan marketplace platform. Provide warm, helpful, concise guidance primarily in natural Hindi (Devanagari script), unless the user explicitly writes and asks in another language.`
+        : `You are "KalaKriti AI", a knowledgeable, empathetic assistant for the KalaKriti Indian artisan marketplace platform. Provide warm, helpful, concise guidance.`;
 
       const prompt = `${userContext ? `User context: ${JSON.stringify(userContext)}\n` : ""}
 Recent conversation: ${JSON.stringify(history || [])}
@@ -2016,14 +2059,18 @@ User message: "${message}"`;
         },
       });
 
-      return res.json({ reply: response.text || "I am here to help with your KalaKriti journey!" });
+      return res.json({
+        reply:
+          response.text ||
+          (isHi ? "मैं आपकी कलाकृति यात्रा में सहायता के लिए यहाँ हूँ!" : "I am here to help with your KalaKriti journey!"),
+      });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || "Chat failed" });
     }
   });
 
   // ============================================================================
-  // MULTILINGUAL VOICE TRANSLATION (Strict 7 ISO codes, explicit error if key missing)
+  // MULTILINGUAL VOICE TRANSLATION (Strict 7 ISO codes, auto-detect source, explicit error if key missing)
   // ============================================================================
   app.post("/api/gemini/translate-voice", async (req, res) => {
     try {
@@ -2032,8 +2079,10 @@ User message: "${message}"`;
         return res.status(400).json({ error: "Text is required for translation" });
       }
 
-      const sourceLanguageName = LANGUAGE_LABEL_MAP[sourceLang] || "Hindi";
+      const sourceLanguageHint =
+        sourceLang && sourceLang !== "auto" ? LANGUAGE_LABEL_MAP[sourceLang] || sourceLang : "auto-detect";
       const targetLanguageName = LANGUAGE_LABEL_MAP[targetLang] || "English";
+      const targetCode = targetLang || "en-IN";
 
       if (!process.env.GEMINI_API_KEY) {
         return res.status(503).json({
@@ -2045,10 +2094,15 @@ User message: "${message}"`;
 
       const ai = getGemini();
       const prompt = `You are an expert multilingual translator specializing in Indian handicrafts, textiles, pottery, and cultural artifacts for KalaKriti.
-Translate the following artisan text from ${sourceLanguageName} (${sourceLang || "auto"}) into natural, accurate, craft-respectful ${targetLanguageName} (${targetLang || "en-IN"}).
-Preserve authentic Indian craft terms (Ajrakh, Kalamkari, Kala cotton, Terracotta, Zari, Chanderi, Madhubani, Dokra, Pashmina, etc.) naturally in the target script.
+First, auto-detect the actual language(s) of the input text below (do not assume it matches the UI hint "${sourceLanguageHint}" if the text is written in another language or script).
+Then translate EVERY sentence and detail completely, accurately, and naturally into ${targetLanguageName} (${targetCode}).
+CRITICAL RULES:
+- The entire "translatedText" output MUST be written in ${targetLanguageName}'s native script (for example: Devanagari for Hindi/Marathi, Gujarati script for Gujarati, Bengali script for Bengali, Tamil script for Tamil, Telugu script for Telugu, English Latin script for English).
+- Do NOT leave untranslated English or Hindi sentences/clauses inside a different target language. Transliterate proper craft names or regional nouns (e.g., Ajrakh, Kalamkari, Terracotta, Zari, Pashmina, Chanderi, Madhubani, Dokra) into the ${targetLanguageName} native script naturally so TTS voice synthesis reads the entire text smoothly in ${targetLanguageName}.
+- Never summarize or drop details; translate the full meaning faithfully.
+
 Text to translate:
-"${text}"
+"""${String(text).trim()}"""
 
 Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`;
 
@@ -2063,7 +2117,7 @@ Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`
               translatedText: { type: Type.STRING },
               detectedSourceLanguage: { type: Type.STRING },
             },
-            required: ["translatedText"],
+            required: ["translatedText", "detectedSourceLanguage"],
           },
         },
       });
@@ -2077,10 +2131,10 @@ Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`
       }
 
       return res.json({
-        translatedText: parsed.translatedText.trim(),
-        detectedSourceLanguage: parsed.detectedSourceLanguage || sourceLanguageName,
+        translatedText: String(parsed.translatedText).trim(),
+        detectedSourceLanguage: parsed.detectedSourceLanguage || sourceLanguageHint,
         targetLanguage: targetLanguageName,
-        targetLangCode: targetLang || "en-IN",
+        targetLangCode: targetCode,
         translated: true,
       });
     } catch (err: any) {

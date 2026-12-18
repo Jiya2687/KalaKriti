@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { translateCategory } from '../data/translations';
 import {
   BookOpen,
   Printer,
@@ -54,8 +55,14 @@ export const WebCatalogView: React.FC<WebCatalogViewProps> = ({ products, onSele
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'KalaKriti Master Artisan Catalog',
-          text: 'Explore authentic handcrafted creations directly from master Indian artisans on KalaKriti.',
+          title:
+            language === 'hi'
+              ? 'कलाकृति मास्टर शिल्पी कैटलॉग'
+              : 'KalaKriti Master Artisan Catalog',
+          text:
+            language === 'hi'
+              ? 'कलाकृति पर भारत के मास्टर कारीगरों के प्रामाणिक हस्तशिल्प उत्पादों का अन्वेषण करें।'
+              : 'Explore authentic handcrafted creations directly from master Indian artisans on KalaKriti.',
           url: catalogUrl,
         });
       } catch (err) {
@@ -69,7 +76,9 @@ export const WebCatalogView: React.FC<WebCatalogViewProps> = ({ products, onSele
 
   const handleWhatsAppShare = () => {
     const text = encodeURIComponent(
-      `Explore KalaKriti Master Artisan Catalog — authentic Indian handcrafted heritage with zero commission to master artisans: ${catalogUrl}`
+      language === 'hi'
+        ? `कलाकृति मास्टर शिल्पी कैटलॉग देखें — कारीगरों से सीधे प्रामाणिक भारतीय हस्तशिल्प: ${catalogUrl}`
+        : `Explore KalaKriti Master Artisan Catalog — authentic Indian handcrafted heritage with zero commission to master artisans: ${catalogUrl}`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
@@ -128,7 +137,7 @@ export const WebCatalogView: React.FC<WebCatalogViewProps> = ({ products, onSele
                   : 'bg-[#FAF9F7] text-[#6D5843] border border-[#E6D5C3] hover:bg-[#F5F1EE]'
               }`}
             >
-              {cat}
+              {translateCategory(cat, language)}
             </button>
           ))}
         </div>
@@ -190,7 +199,9 @@ export const WebCatalogView: React.FC<WebCatalogViewProps> = ({ products, onSele
 
               <div className="space-y-1 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-[#8B5E34] uppercase">{product.category}</span>
+                  <span className="text-[10px] font-bold text-[#8B5E34] uppercase">
+                    {translateCategory(product.category, language)}
+                  </span>
                   <span className="text-[10px] text-[#8C7355] flex items-center gap-1 font-medium">
                     <Volume2 className="w-3 h-3 text-[#8B5E34]" />
                     {language === 'hi' ? 'वॉइस स्टोरी' : 'Voice Story'}

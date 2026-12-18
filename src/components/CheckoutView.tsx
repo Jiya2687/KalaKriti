@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { CartItem, ShippingDetails, Order, Product } from '../types';
 import { UpiPaymentModal } from './UpiPaymentModal';
 import { useLanguage } from '../context/LanguageContext';
+import { translateOrderStatus, translatePaymentStatus } from '../data/translations';
 import {
   QrCode,
   ShieldCheck,
@@ -254,7 +255,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
     const checkoutData = await checkoutRes.json();
     if (!checkoutRes.ok || !checkoutData?.order) {
-      throw new Error(checkoutData?.error || 'Server checkout validation failed.');
+      throw new Error(
+        checkoutData?.error ||
+          (language === 'hi' ? 'सर्वर चेकआउट सत्यापन विफल रहा।' : 'Server checkout validation failed.')
+      );
     }
 
     if (checkoutData?.catalogSnapshot) {
@@ -314,7 +318,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.order) {
-        throw new Error(data?.error || 'Failed to update order items.');
+        throw new Error(
+          data?.error ||
+            (language === 'hi' ? 'ऑर्डर आइटम अपडेट करने में विफल।' : 'Failed to update order items.')
+        );
       }
       if (data.catalogSnapshot) {
         setLatestCatalogSnapshot(data.catalogSnapshot);
@@ -323,15 +330,23 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       setPendingOrder(data.order);
       if (data.availabilityIssue || data.order.status === 'Availability Issue') {
         setAvailabilityIssueOrder(data.order);
-        setInfoBanner('Replacement item still needs review. Please pick another option or cancel.');
+        setInfoBanner(
+          language === 'hi'
+            ? 'विकल्प आइटम की अभी भी समीक्षा आवश्यक है। कृपया कोई अन्य विकल्प चुनें या रद्द करें।'
+            : 'Replacement item still needs review. Please pick another option or cancel.'
+        );
       } else {
         setAvailabilityIssueOrder(null);
         setInfoBanner(
-          `Order ${data.order.orderCode} updated to "${data.order.status}"! You can now complete payment.`
+          language === 'hi'
+            ? `ऑर्डर ${data.order.orderCode} "${translateOrderStatus(data.order.status, language)}" स्थिति में अपडेट हो गया! अब आप भुगतान पूरा कर सकते हैं।`
+            : `Order ${data.order.orderCode} updated to "${data.order.status}"! You can now complete payment.`
         );
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to swap item.');
+      setErrorMsg(
+        err?.message || (language === 'hi' ? 'आइटम बदलने में असमर्थ।' : 'Unable to swap item.')
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -359,7 +374,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       setPendingOrder(null);
       setAvailabilityIssueOrder(null);
       setRecoverableOrder(null);
-      setInfoBanner('Order cancelled cleanly. No payment was collected.');
+      setInfoBanner(
+        language === 'hi'
+          ? 'ऑर्डर सफलतापूर्वक रद्द किया गया। कोई भुगतान नहीं काटा गया।'
+          : 'Order cancelled cleanly. No payment was collected.'
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -399,7 +418,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       if (serverOrder.status === 'Availability Issue' || serverOrder.status === 'Cancelled') {
         setAvailabilityIssueOrder(serverOrder);
         setErrorMsg(
-          `Order ${serverOrder.orderCode} has a stock availability issue. Please swap with an available craft or cancel below before payment.`
+          language === 'hi'
+            ? `ऑर्डर ${serverOrder.orderCode} में स्टॉक उपलब्धता की समस्या है। भुगतान से पहले कृपया नीचे उपलब्ध विकल्प चुनें या ऑर्डर रद्द करें।`
+            : `Order ${serverOrder.orderCode} has a stock availability issue. Please swap with an available craft or cancel below before payment.`
         );
         return;
       }
@@ -412,7 +433,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         });
         const codData = await codRes.json();
         if (!codRes.ok || !codData?.order) {
-          throw new Error(codData?.error || 'Could not confirm Cash on Delivery order.');
+          throw new Error(
+            codData?.error ||
+              (language === 'hi'
+                ? 'कैश ऑन डिलीवरी ऑर्डर की पुष्टि नहीं हो सकी।'
+                : 'Could not confirm Cash on Delivery order.')
+          );
         }
         clearPendingSessionAndComplete(codData.order, codData.catalogSnapshot);
         return;
@@ -434,7 +460,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       if (rpOrderRes.status === 503 || rpData?.configured === false) {
         setInfoBanner(
           rpData?.error ||
-            'Razorpay server keys are not configured. Please switch to Manual UPI QR (Pending Verification) or Cash on Delivery.'
+            (language === 'hi'
+              ? 'रेज़रपे सर्वर कुंजी कॉन्फ़िगर नहीं है। कृपया मैनुअल UPI QR या कैश ऑन डिलीवरी चुनें।'
+              : 'Razorpay server keys are not configured. Please switch to Manual UPI QR (Pending Verification) or Cash on Delivery.')
         );
         return;
       }
@@ -445,12 +473,19 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
 
       if (!rpOrderRes.ok || !rpData?.razorpayOrderId) {
-        throw new Error(rpData?.error || 'Unable to initialize Razorpay payment.');
+        throw new Error(
+          rpData?.error ||
+            (language === 'hi' ? 'रेज़रपे भुगतान शुरू करने में असमर्थ।' : 'Unable to initialize Razorpay payment.')
+        );
       }
 
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded || !(window as any).Razorpay) {
-        throw new Error('Could not load Razorpay Checkout script. Please try UPI QR or COD.');
+        throw new Error(
+          language === 'hi'
+            ? 'रेज़रपे चेकआउट स्क्रिप्ट लोड नहीं हो सकी। कृपया UPI QR या COD का उपयोग करें।'
+            : 'Could not load Razorpay Checkout script. Please try UPI QR or COD.'
+        );
       }
 
       const rzp = new (window as any).Razorpay({
@@ -480,12 +515,18 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             });
             const verifyData = await verifyRes.json();
             if (!verifyRes.ok || !verifyData?.verified || !verifyData?.order) {
-              setErrorMsg(verifyData?.error || 'Payment signature verification failed.');
+              setErrorMsg(
+                verifyData?.error ||
+                  (language === 'hi' ? 'भुगतान हस्ताक्षर सत्यापन विफल रहा।' : 'Payment signature verification failed.')
+              );
               return;
             }
             clearPendingSessionAndComplete(verifyData.order, verifyData.catalogSnapshot);
           } catch (vErr: any) {
-            setErrorMsg(vErr?.message || 'Error verifying Razorpay payment.');
+            setErrorMsg(
+              vErr?.message ||
+                (language === 'hi' ? 'रेज़रपे भुगतान सत्यापित करने में त्रुटि।' : 'Error verifying Razorpay payment.')
+            );
           }
         },
         modal: {
@@ -536,13 +577,23 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             setPendingOrder(null);
           }
         }
-        setErrorMsg(failEvt?.error?.description || 'Payment failed at gateway and stock reservation was released.');
+        setErrorMsg(
+          failEvt?.error?.description ||
+            (language === 'hi'
+              ? 'गेटवे पर भुगतान विफल हो गया और आरक्षित स्टॉक मुक्त कर दिया गया।'
+              : 'Payment failed at gateway and stock reservation was released.')
+        );
       });
 
       rzp.open();
     } catch (err: any) {
       console.error('Checkout error:', err);
-      setErrorMsg(err?.message || 'Failed to process checkout. Please try again.');
+      setErrorMsg(
+        err?.message ||
+          (language === 'hi'
+            ? 'चेकआउट प्रक्रिया विफल रही। कृपया पुनः प्रयास करें।'
+            : 'Failed to process checkout. Please try again.')
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -551,7 +602,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const handleUpiUtrSubmitted = async (utrNumber: string) => {
     const serverOrder = pendingOrder || (await syncCatalogAndCreateServerOrder());
     if (serverOrder.status === 'Availability Issue' || serverOrder.status === 'Cancelled') {
-      throw new Error(`Order ${serverOrder.orderCode} cannot be paid while status is "${serverOrder.status}".`);
+      throw new Error(
+        language === 'hi'
+          ? `ऑर्डर ${serverOrder.orderCode} की स्थिति "${translateOrderStatus(serverOrder.status, language)}" होने पर भुगतान नहीं किया जा सकता।`
+          : `Order ${serverOrder.orderCode} cannot be paid while status is "${serverOrder.status}".`
+      );
     }
     const res = await fetch('/api/payments/upi-manual', {
       method: 'POST',
@@ -560,7 +615,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     });
     const data = await res.json();
     if (!res.ok || !data?.order) {
-      throw new Error(data?.error || 'Could not record UTR reference.');
+      throw new Error(
+        data?.error ||
+          (language === 'hi' ? 'UTR संदर्भ दर्ज नहीं किया जा सका।' : 'Could not record UTR reference.')
+      );
     }
     clearPendingSessionAndComplete(data.order, latestCatalogSnapshot);
   };
@@ -598,10 +656,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <AlertCircle className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" />
               <div>
                 <h3 className="text-sm font-bold font-serif text-[#3E2723]">
-                  Availability Issue — Order {availabilityIssueOrder.orderCode}
+                  {language === 'hi'
+                    ? `स्टॉक उपलब्धता समस्या — ऑर्डर ${availabilityIssueOrder.orderCode}`
+                    : `Availability Issue — Order ${availabilityIssueOrder.orderCode}`}
                 </h3>
                 <p className="text-xs text-amber-900 mt-0.5">
-                  No inventory was deducted and no payment was charged. Choose an available handcrafted alternative below or cancel this order.
+                  {language === 'hi'
+                    ? 'कोई स्टॉक नहीं काटा गया और कोई भुगतान नहीं लिया गया है। नीचे उपलब्ध हस्तशिल्प विकल्प चुनें या इस ऑर्डर को रद्द करें।'
+                    : 'No inventory was deducted and no payment was charged. Choose an available handcrafted alternative below or cancel this order.'}
                 </p>
               </div>
             </div>
@@ -611,7 +673,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               disabled={isProcessing}
               className="px-3.5 py-1.5 text-xs font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 rounded-xl cursor-pointer"
             >
-              Cancel Order
+              {language === 'hi' ? 'ऑर्डर रद्द करें' : 'Cancel Order'}
             </button>
           </div>
 
@@ -626,14 +688,18 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                       <p className="text-[11px] text-red-700 font-medium mt-0.5">{chk.reason}</p>
                     </div>
                     <span className="text-[10px] font-bold bg-red-50 text-red-800 border border-red-200 px-2.5 py-0.5 rounded-full">
-                      Requested: {chk.requestedQty} · Available: {chk.availableQty}
+                      {language === 'hi'
+                        ? `मांग: ${chk.requestedQty} · उपलब्ध: ${chk.availableQty}`
+                        : `Requested: ${chk.requestedQty} · Available: ${chk.availableQty}`}
                     </span>
                   </div>
 
                   {chk.alternatives && chk.alternatives.length > 0 ? (
                     <div className="space-y-2 pt-2 border-t border-[#E6D5C3]">
                       <p className="text-[11px] font-bold text-[#8B5E34] uppercase tracking-wider">
-                        Available Handcrafted Alternatives (No silent swap — click to choose):
+                        {language === 'hi'
+                          ? 'उपलब्ध हस्तशिल्प विकल्प (स्वयं चुनने के लिए क्लिक करें):'
+                          : 'Available Handcrafted Alternatives (No silent swap — click to choose):'}
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {chk.alternatives.map((alt) => (
@@ -644,7 +710,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                             <div className="min-w-0">
                               <p className="font-bold text-[#3E2723] truncate">{alt.name}</p>
                               <p className="text-[10px] text-[#8C7355]">
-                                ₹{alt.price.toLocaleString('en-IN')} · {alt.artisanName} · {alt.availableQuantity ?? alt.quantity} ready
+                                ₹{alt.price.toLocaleString('en-IN')} · {alt.artisanName} ·{' '}
+                                {alt.availableQuantity ?? alt.quantity}{' '}
+                                {language === 'hi' ? 'तैयार' : 'ready'}
                               </p>
                             </div>
                             <button
@@ -653,7 +721,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                               onClick={() => handleSwapUnavailableItem(chk.productId, alt.id)}
                               className="px-2.5 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-[11px] font-bold rounded-lg shrink-0 cursor-pointer"
                             >
-                              Swap Craft
+                              {language === 'hi' ? 'शिल्प बदलें' : 'Swap Craft'}
                             </button>
                           </div>
                         ))}
@@ -661,7 +729,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                     </div>
                   ) : (
                     <p className="text-[11px] text-[#8C7355]">
-                      No matching in-stock alternatives are currently available in this category.
+                      {language === 'hi'
+                        ? 'इस श्रेणी में फिलहाल कोई समान इन-स्टॉक विकल्प उपलब्ध नहीं है।'
+                        : 'No matching in-stock alternatives are currently available in this category.'}
                     </p>
                   )}
                 </div>
@@ -679,7 +749,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <strong>
                 {language === 'hi' ? 'अधूरा चेकआउट पुनर्प्राप्त:' : 'Recovered Checkout Session:'}
               </strong>{' '}
-              Order <strong>{recoverableOrder.orderCode || recoverableOrder.trackingId}</strong> ({recoverableOrder.status} · {recoverableOrder.paymentStatus}).{' '}
+              {language === 'hi' ? 'ऑर्डर' : 'Order'}{' '}
+              <strong>{recoverableOrder.orderCode || recoverableOrder.trackingId}</strong> (
+              {translateOrderStatus(recoverableOrder.status, language)} ·{' '}
+              {translatePaymentStatus(recoverableOrder.paymentStatus, language)}).{' '}
               {language === 'hi'
                 ? 'डुप्लीकेट ऑर्डर से बचने के लिए इसी ऑर्डर का भुगतान पूरा करें।'
                 : 'Complete payment below without creating a duplicate order.'}
@@ -920,7 +993,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                       {language === 'hi' ? 'रेज़रपे गेटवे (UPI / कार्ड / नेटबैंकिंग)' : 'Razorpay Gateway (Cards / UPI / NetBanking)'}
                     </strong>
                     <span className="text-[10px] font-bold text-[#244238] bg-[#EAF2ED] border border-[#244238]/20 px-2 py-0.5 rounded-md">
-                      HMAC Verified
+                      {language === 'hi' ? 'HMAC सत्यापित' : 'HMAC Verified'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#8C7355] mt-0.5">
@@ -1005,11 +1078,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-bold text-[#3E2723] truncate">
-                            {item.name || 'Handmade Craft'}
+                            {item.name || (language === 'hi' ? 'हस्तनिर्मित शिल्प' : 'Handmade Craft')}
                           </p>
                           <p className="text-[10px] text-[#8C7355]">
                             {item.productCode ? `${item.productCode} · ` : ''}
-                            {language === 'hi' ? 'कारीगर' : 'By'} {item.artisanName || 'Artisan'}
+                            {language === 'hi' ? 'कारीगर' : 'By'}{' '}
+                            {item.artisanName || (language === 'hi' ? 'कारीगर' : 'Artisan')}
                           </p>
                           <p className="text-xs font-semibold font-serif text-[#8B5E34]">
                             ₹{(Number(item.price) || 0).toLocaleString('en-IN')} × {item.qty || 1}
@@ -1039,11 +1113,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-bold text-[#3E2723] truncate">
-                          {item.product?.name || 'Handmade Craft'}
+                          {item.product?.name || (language === 'hi' ? 'हस्तनिर्मित शिल्प' : 'Handmade Craft')}
                         </p>
                         <p className="text-[10px] text-[#8C7355]">
                           {item.product?.productCode ? `${item.product.productCode} · ` : ''}
-                          {language === 'hi' ? 'कारीगर' : 'By'} {item.product?.artisanName || 'Artisan'}
+                          {language === 'hi' ? 'कारीगर' : 'By'}{' '}
+                          {item.product?.artisanName || (language === 'hi' ? 'कारीगर' : 'Artisan')}
                         </p>
                         <p className="text-xs font-semibold font-serif text-[#8B5E34]">
                           ₹{(Number(item.product?.price) || 0).toLocaleString('en-IN')} × {item.quantity || 1}
@@ -1077,11 +1152,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <div className="p-3 bg-[#FAF6F0] border border-[#E6D5C3] rounded-2xl text-[11px] space-y-1">
                 <div className="flex items-center justify-between font-bold text-[#3E2723]">
                   <span>{pendingOrder.orderCode}</span>
-                  <span className="text-[#8B5E34]">{pendingOrder.status}</span>
+                  <span className="text-[#8B5E34]">{translateOrderStatus(pendingOrder.status, language)}</span>
                 </div>
                 {pendingOrder.expectedPrepText && (
                   <p className="text-[#6D5843]">
-                    Prep Time: <strong>{pendingOrder.expectedPrepText}</strong> · Est. Delivery: <strong>{pendingOrder.estimatedDelivery}</strong>
+                    {language === 'hi' ? 'तैयारी समय:' : 'Prep Time:'}{' '}
+                    <strong>{pendingOrder.expectedPrepText}</strong> ·{' '}
+                    {language === 'hi' ? 'अनुमानित डिलीवरी:' : 'Est. Delivery:'}{' '}
+                    <strong>{pendingOrder.estimatedDelivery}</strong>
                   </p>
                 )}
                 {pendingOrder.aiAvailabilityNote && (

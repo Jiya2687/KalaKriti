@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Product, ProductCategory, ArtisanProfile } from '../types';
 import { generateProductCode } from '../lib/ids';
 import { useLanguage } from '../context/LanguageContext';
+import { translateCategory } from '../data/translations';
 import {
   Camera,
   Sparkles,
@@ -80,13 +81,13 @@ const SAMPLE_CRAFT_PHOTOS = [
 ];
 
 const POPULAR_MATERIALS = [
-  'Natural Terracotta Clay',
-  'Solid Brass Alloy',
-  'Pure Handspun Cotton',
-  'Mulberry Silk & Zari',
-  'Sheesham Rosewood',
-  'Organic Mineral Pigments',
-  'Bell Metal / Dhokra Bronze',
+  { en: 'Natural Terracotta Clay', hi: 'प्राकृतिक टेराकोटा मिट्टी' },
+  { en: 'Solid Brass Alloy', hi: 'शुद्ध पीतल मिश्र धातु' },
+  { en: 'Pure Handspun Cotton', hi: 'शुद्ध हाथ से काता सूती कपड़ा' },
+  { en: 'Mulberry Silk & Zari', hi: 'शहतूत रेशम और ज़री' },
+  { en: 'Sheesham Rosewood', hi: 'शीशम की लकड़ी' },
+  { en: 'Organic Mineral Pigments', hi: 'जैविक खनिज रंग' },
+  { en: 'Bell Metal / Dhokra Bronze', hi: 'बेल मेटल / डोकरा कांस्य' },
 ];
 
 export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = ({
@@ -129,7 +130,9 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
 
   // 30s Countdown and Steps
   const [timerSeconds, setTimerSeconds] = useState<number>(0);
-  const [processingStage, setProcessingStage] = useState<string>('Uploading handcrafted photo...');
+  const [processingStage, setProcessingStage] = useState<string>(() =>
+    language === 'hi' ? 'हस्तशिल्प फोटो अपलोड की जा रही है...' : 'Uploading handcrafted photo...'
+  );
 
   // Generated Product Data for Review
   const [generatedProduct, setGeneratedProduct] = useState<Partial<Product> | null>(
@@ -137,7 +140,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
   );
   const [isRegenerating, setIsRegenerating] = useState<boolean>(false);
   const [editablePrice, setEditablePrice] = useState<number>(draft?.editablePrice || 1650);
-  const [activeDescLang, setActiveDescLang] = useState<'en' | 'hi'>('en');
+  const [activeDescLang, setActiveDescLang] = useState<'en' | 'hi'>(language === 'hi' ? 'hi' : 'en');
 
   // Timer ref
   const timerIntervalRef = useRef<any>(null);
@@ -279,6 +282,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
           artisanLocation: artisanProfile.location,
           productName: productName.trim(),
           materials: materials.trim(),
+          language,
         }),
       });
 
@@ -552,9 +556,12 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                   : 'bg-[#FAF9F7] border-[#E6D5C3] text-[#8C7355]'
               }`}
             >
-              <span className="text-[10px] font-bold uppercase tracking-wider block">Requirement 1</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider block">
+                {language === 'hi' ? 'आवश्यकता 1' : 'Requirement 1'}
+              </span>
               <span className="text-xs font-bold flex items-center justify-center gap-1 mt-0.5">
-                {originalPhoto ? <Check className="w-3.5 h-3.5 text-green-600" /> : '📸'} Product Photo
+                {originalPhoto ? <Check className="w-3.5 h-3.5 text-green-600" /> : '📸'}{' '}
+                {language === 'hi' ? 'उत्पाद फोटो' : 'Product Photo'}
               </span>
             </div>
 
@@ -565,9 +572,12 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                   : 'bg-[#FAF9F7] border-[#E6D5C3] text-[#8C7355]'
               }`}
             >
-              <span className="text-[10px] font-bold uppercase tracking-wider block">Requirement 2</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider block">
+                {language === 'hi' ? 'आवश्यकता 2' : 'Requirement 2'}
+              </span>
               <span className="text-xs font-bold flex items-center justify-center gap-1 mt-0.5">
-                {productName.trim() ? <Check className="w-3.5 h-3.5 text-green-600" /> : '🏷️'} Product Name
+                {productName.trim() ? <Check className="w-3.5 h-3.5 text-green-600" /> : '🏷️'}{' '}
+                {language === 'hi' ? 'उत्पाद का नाम' : 'Product Name'}
               </span>
             </div>
 
@@ -578,9 +588,12 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                   : 'bg-[#FAF9F7] border-[#E6D5C3] text-[#8C7355]'
               }`}
             >
-              <span className="text-[10px] font-bold uppercase tracking-wider block">Requirement 3</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider block">
+                {language === 'hi' ? 'आवश्यकता 3' : 'Requirement 3'}
+              </span>
               <span className="text-xs font-bold flex items-center justify-center gap-1 mt-0.5">
-                {materials.trim() ? <Check className="w-3.5 h-3.5 text-green-600" /> : '🧵'} Materials Used
+                {materials.trim() ? <Check className="w-3.5 h-3.5 text-green-600" /> : '🧵'}{' '}
+                {language === 'hi' ? 'प्रयुक्त सामग्री' : 'Materials Used'}
               </span>
             </div>
           </div>
@@ -595,7 +608,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 </label>
                 {originalPhoto && (
                   <span className="text-[11px] font-bold text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                    <Check className="w-3 h-3" /> Photo Attached
+                    <Check className="w-3 h-3" /> {language === 'hi' ? 'फोटो संलग्न' : 'Photo Attached'}
                   </span>
                 )}
               </div>
@@ -607,14 +620,18 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                       <img src={originalPhoto} alt="Product" className="w-full h-full object-cover" />
                     </div>
                     <div className="text-left">
-                      <span className="text-xs font-bold text-[#3E2723] block">Handcrafted Photo Selected</span>
-                      <span className="text-[11px] text-[#8C7355]">Ready for AI optical studio enhancement</span>
+                      <span className="text-xs font-bold text-[#3E2723] block">
+                        {language === 'hi' ? 'हस्तशिल्प फोटो चुनी गई' : 'Handcrafted Photo Selected'}
+                      </span>
+                      <span className="text-[11px] text-[#8C7355]">
+                        {language === 'hi' ? 'AI स्टूडियो लाइटिंग निखार के लिए तैयार' : 'Ready for AI optical studio enhancement'}
+                      </span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <label className="px-3.5 py-2 text-xs font-bold text-[#3E2723] bg-white border border-[#E6D5C3] hover:bg-[#F5F1EE] rounded-xl cursor-pointer shadow-2xs">
-                      Change Photo
+                      {language === 'hi' ? 'फोटो बदलें' : 'Change Photo'}
                       <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} />
                     </label>
                   </div>
@@ -628,7 +645,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                     {language === 'hi' ? 'फोटो अपलोड करें या कैमरा खोलें' : 'Click to Upload / Open Camera'}
                   </span>
                   <span className="text-[11px] text-[#8C7355] mt-0.5">
-                    JPG, PNG, WEBP from camera or gallery
+                    {language === 'hi' ? 'कैमरा या गैलरी से JPG, PNG, WEBP चुनें' : 'JPG, PNG, WEBP from camera or gallery'}
                   </span>
                   <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFileUpload} />
                 </label>
@@ -710,20 +727,23 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                   {language === 'hi' ? '💡 त्वरित चयन के लिए सामग्री पर क्लिक करें:' : '💡 1-tap quick suggestions to add:'}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {POPULAR_MATERIALS.map((mat, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => handleSelectMaterialPill(mat)}
-                      className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
-                        materials.includes(mat)
-                          ? 'bg-[#8B5E34] text-white border-[#8B5E34]'
-                          : 'bg-[#FAF9F7] text-[#6D5843] border-[#E6D5C3] hover:border-[#8B5E34]'
-                      }`}
-                    >
-                      + {mat}
-                    </button>
-                  ))}
+                  {POPULAR_MATERIALS.map((mat, idx) => {
+                    const label = language === 'hi' ? mat.hi : mat.en;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleSelectMaterialPill(label)}
+                        className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                          materials.includes(label)
+                            ? 'bg-[#8B5E34] text-white border-[#8B5E34]'
+                            : 'bg-[#FAF9F7] text-[#6D5843] border-[#E6D5C3] hover:border-[#8B5E34]'
+                        }`}
+                      >
+                        + {label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -736,7 +756,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               onClick={onCancel}
               className="px-5 py-2.5 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] hover:bg-[#FAF9F7] rounded-xl transition-all cursor-pointer"
             >
-              ← Cancel to Dashboard
+              {language === 'hi' ? '← डैशबोर्ड पर लौटें' : '← Cancel to Dashboard'}
             </button>
 
             <button
@@ -804,7 +824,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 className={`w-4 h-4 ${timerSeconds >= 5 ? 'text-green-600' : 'text-[#8C7355]'}`}
               />
               <span className={timerSeconds >= 5 ? 'text-[#3E2723] font-bold' : 'text-[#8C7355]'}>
-                1. Studio Lighting & Background Enhancement
+                {language === 'hi' ? '1. स्टूडियो लाइटिंग और पृष्ठभूमि निखार' : '1. Studio Lighting & Background Enhancement'}
               </span>
             </div>
             <div className="flex items-center gap-2.5">
@@ -812,7 +832,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 className={`w-4 h-4 ${timerSeconds >= 12 ? 'text-green-600' : 'text-[#8C7355]'}`}
               />
               <span className={timerSeconds >= 12 ? 'text-[#3E2723] font-bold' : 'text-[#8C7355]'}>
-                2. Analyzing Craft Technique & Materials
+                {language === 'hi' ? '2. शिल्प तकनीक और सामग्री का विश्लेषण' : '2. Analyzing Craft Technique & Materials'}
               </span>
             </div>
             <div className="flex items-center gap-2.5">
@@ -820,7 +840,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 className={`w-4 h-4 ${timerSeconds >= 20 ? 'text-green-600' : 'text-[#8C7355]'}`}
               />
               <span className={timerSeconds >= 20 ? 'text-[#3E2723] font-bold' : 'text-[#8C7355]'}>
-                3. Bilingual Descriptions (English & Hindi)
+                {language === 'hi' ? '3. द्विभाषी विवरण (अंग्रेजी व हिंदी)' : '3. Bilingual Descriptions (English & Hindi)'}
               </span>
             </div>
             <div className="flex items-center gap-2.5">
@@ -828,7 +848,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 className={`w-4 h-4 ${timerSeconds >= 27 ? 'text-green-600' : 'text-[#8C7355]'}`}
               />
               <span className={timerSeconds >= 27 ? 'text-[#3E2723] font-bold' : 'text-[#8C7355]'}>
-                4. Fair Trade Artisan Wage & Price Recommendation
+                {language === 'hi' ? '4. कारीगर उचित पारिश्रमिक व मूल्य सुझाव' : '4. Fair Trade Artisan Wage & Price Recommendation'}
               </span>
             </div>
           </div>
@@ -842,7 +862,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               }}
               className="text-xs text-[#8C7355] hover:text-[#3E2723] underline cursor-pointer"
             >
-              Cancel & Return to Form
+              {language === 'hi' ? 'रद्द करें और फॉर्म पर लौटें' : 'Cancel & Return to Form'}
             </button>
           </div>
         </div>
@@ -891,7 +911,13 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#3E2723] uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-[#D8962B]" />
-                  {showOriginalComparison ? 'Original Uploaded Photo' : 'Studio Enhanced Photo'}
+                  {showOriginalComparison
+                    ? language === 'hi'
+                      ? 'मूल अपलोड की गई फोटो'
+                      : 'Original Uploaded Photo'
+                    : language === 'hi'
+                    ? 'स्टूडियो निखारी हुई फोटो'
+                    : 'Studio Enhanced Photo'}
                 </span>
 
                 <button
@@ -900,7 +926,13 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                   className="px-3 py-1 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] text-[11px] font-bold text-[#8B5E34] rounded-lg transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  {showOriginalComparison ? 'View Enhanced Photo' : 'Compare Original Photo'}
+                  {showOriginalComparison
+                    ? language === 'hi'
+                      ? 'निखारी फोटो देखें'
+                      : 'View Enhanced Photo'
+                    : language === 'hi'
+                    ? 'मूल फोटो से तुलना करें'
+                    : 'Compare Original Photo'}
                 </button>
               </div>
 
@@ -912,7 +944,13 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 />
 
                 <div className="absolute top-3 left-3 px-3 py-1 bg-black/70 backdrop-blur-xs text-white text-[11px] font-bold rounded-full">
-                  {showOriginalComparison ? 'Original Camera Shot' : '✨ Studio Lighting Enhanced'}
+                  {showOriginalComparison
+                    ? language === 'hi'
+                      ? 'मूल कैमरा फोटो'
+                      : 'Original Camera Shot'
+                    : language === 'hi'
+                    ? '✨ स्टूडियो लाइटिंग निखारी हुई'
+                    : '✨ Studio Lighting Enhanced'}
                 </div>
               </div>
 
@@ -927,7 +965,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
             <div className="p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-5">
               <div className="space-y-2">
                 <span className="px-2.5 py-0.5 bg-[#FAF6F0] text-[#8B5E34] border border-[#E6D5C3] text-[10px] font-bold uppercase rounded-full">
-                  {generatedProduct.category}
+                  {translateCategory(generatedProduct.category || 'Home Decor', language)}
                 </span>
 
                 <h3 className="text-xl font-serif font-bold text-[#3E2723]">
@@ -935,7 +973,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
                 </h3>
 
                 <p className="text-xs text-[#8C7355]">
-                  By {artisanProfile.name} · {artisanProfile.location}
+                  {language === 'hi' ? 'कारीगर' : 'By'} {artisanProfile.name} · {artisanProfile.location}
                 </p>
               </div>
 
@@ -943,26 +981,29 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               <div className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs uppercase font-bold text-[#8B5E34] flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5" /> Fair Retail Price
+                    <IndianRupee className="w-3.5 h-3.5" />{' '}
+                    {language === 'hi' ? 'उचित खुदरा मूल्य' : 'Fair Retail Price'}
                   </span>
                   <span className="text-xs font-mono font-bold text-[#8C7355]">
-                    AI Range: ₹{generatedProduct.minPrice?.toLocaleString('en-IN')} – ₹
+                    {language === 'hi' ? 'AI सीमा:' : 'AI Range:'} ₹{generatedProduct.minPrice?.toLocaleString('en-IN')} – ₹
                     {generatedProduct.maxPrice?.toLocaleString('en-IN')}
                   </span>
                 </div>
 
-                <div className="flex items-baseline gap-2">
+                <div className="flex items-baseline gap-2 flex-wrap">
                   <span className="text-3xl font-serif font-bold text-[#3E2723]">
                     ₹{editablePrice.toLocaleString('en-IN')}
                   </span>
                   <span className="text-xs text-green-700 font-bold bg-green-50 px-2 py-0.5 rounded-md border border-green-200">
-                    100% to your UPI ID ({artisanProfile.upiId})
+                    {language === 'hi'
+                      ? `100% आपकी UPI ID (${artisanProfile.upiId}) पर`
+                      : `100% to your UPI ID (${artisanProfile.upiId})`}
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px] text-[#8C7355]">
-                    <span>Adjust Price:</span>
+                    <span>{language === 'hi' ? 'मूल्य समायोजित करें:' : 'Adjust Price:'}</span>
                     <span>₹{editablePrice}</span>
                   </div>
                   <input
@@ -980,7 +1021,9 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               {/* Bilingual Description with Tabs */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b border-[#E6D5C3] pb-1.5">
-                  <span className="text-xs font-bold text-[#3E2723]">Description</span>
+                  <span className="text-xs font-bold text-[#3E2723]">
+                    {language === 'hi' ? 'विवरण' : 'Description'}
+                  </span>
                   <div className="flex items-center gap-1 text-xs">
                     <button
                       type="button"
@@ -1014,7 +1057,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="p-2.5 bg-white border border-[#E6D5C3] rounded-xl">
                   <span className="text-[10px] text-[#8C7355] block font-bold uppercase">
-                    Materials Used
+                    {language === 'hi' ? 'प्रयुक्त सामग्री' : 'Materials Used'}
                   </span>
                   <span className="font-semibold text-[#3E2723] block truncate">
                     {generatedProduct.materials}
@@ -1023,7 +1066,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
 
                 <div className="p-2.5 bg-white border border-[#E6D5C3] rounded-xl">
                   <span className="text-[10px] text-[#8C7355] block font-bold uppercase">
-                    Craft Technique
+                    {language === 'hi' ? 'शिल्प तकनीक' : 'Craft Technique'}
                   </span>
                   <span className="font-semibold text-[#3E2723] block truncate">
                     {generatedProduct.craftTechnique}
@@ -1137,7 +1180,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
               </div>
             </div>
             <span className="px-3 py-1 bg-[#244238] text-white font-bold rounded-full text-[10px]">
-              Live
+              {language === 'hi' ? 'लाइव' : 'Live'}
             </span>
           </div>
 

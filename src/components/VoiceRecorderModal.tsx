@@ -59,11 +59,13 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
   const recognitionRef = useRef<any>(null);
   const waveIntervalRef = useRef<any>(null);
   const committedTranscriptRef = useRef<string>(initialText);
+  const translatedMetaRef = useRef<{ sourceText: string; targetLang: string } | null>(null);
 
   useEffect(() => {
     setSpokenTranscript(initialText);
     committedTranscriptRef.current = initialText;
     setTranslatedText('');
+    translatedMetaRef.current = null;
     setTranslationError(null);
     setOutputLang(language === 'hi' ? 'hi-IN' : 'en-IN');
     setTtsStatus('idle');
@@ -159,6 +161,8 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
         const combined = [committedTranscriptRef.current, sessionFinals].filter(Boolean).join(' ');
         setSpokenTranscript(combined);
         setInterimText(sessionInterim);
+        setTranslatedText('');
+        translatedMetaRef.current = null;
       };
 
       recognition.onerror = (event: any) => {
@@ -175,7 +179,11 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
               : 'No speech detected. Tap microphone and speak again.'
           );
         } else {
-          setStatusMessage(`Notice: ${event.error}. You can also type directly below.`);
+          setStatusMessage(
+            language === 'hi'
+              ? `सूचना: ${event.error}। आप नीचे सीधे टाइप भी कर सकते हैं।`
+              : `Notice: ${event.error}. You can also type directly below.`
+          );
         }
       };
 
@@ -188,7 +196,11 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
       recognition.start();
     } catch {
       setIsRecording(false);
-      setStatusMessage('Could not start microphone. Please type your description below.');
+      setStatusMessage(
+        language === 'hi'
+          ? 'माइक्रोफ़ोन शुरू नहीं हो सका। कृपया नीचे अपना विवरण टाइप करें।'
+          : 'Could not start microphone. Please type your description below.'
+      );
     }
   };
 
@@ -199,13 +211,17 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     setIsRecording(false);
   };
 
-  const handleTranslate = async () => {
-    const fullText = (spokenTranscript + (interimText ? ' ' + interimText : '')).trim();
-    if (!fullText) return;
+  const runTranslation = async (textOverride?: string, targetOverride?: string): Promise<string | null> => {
+    const fullText = (
+      textOverride ?? spokenTranscript + (interimText ? ' ' + interimText : '')
+    ).trim();
+    const targetCode = targetOverride || outputLang;
+    if (!fullText) return null;
 
     stopSpeechPlayback();
     setIsTranslating(true);
     setTranslationError(null);
+    setTtsNotice(null);
     setStatusMessage(t.voiceTranslating);
 
     try {
@@ -215,49 +231,65 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
         body: JSON.stringify({
           text: fullText,
           sourceLang: spokenLang,
-          targetLang: outputLang,
+          targetLang: targetCode,
         }),
       });
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.translatedText) {
         setTranslatedText('');
+        translatedMetaRef.current = null;
         setTranslationError(
           data.error ||
-            'Translation unavailable. Check GEMINI_API_KEY configuration on the server and try again.'
+            (language === 'hi'
+              ? 'अनुवाद सेवा अनुपलब्ध है। कृपया सर्वर पर GEMINI_API_KEY जांचें और पुनः प्रयास करें।'
+              : 'Translation unavailable. Check GEMINI_API_KEY configuration on the server and try again.')
         );
-        setStatusMessage('Translation failed — original text preserved above.');
-        return;
+        setStatusMessage(
+          language === 'hi'
+            ? 'अनुवाद विफल — आपका मूल पाठ ऊपर सुरक्षित है।'
+            : 'Translation failed — original text preserved above.'
+        );
+        return null;
       }
 
-      setTranslatedText(data.translatedText);
+      const translated = String(data.translatedText).trim();
+      setTranslatedText(translated);
+      translatedMetaRef.current = { sourceText: fullText, targetLang: targetCode };
       const targetName =
-        SUPPORTED_LANGUAGES.find((l) => l.code === outputLang)?.short || outputLang;
+        SUPPORTED_LANGUAGES.find((l) => l.code === targetCode)?.short || targetCode;
       setStatusMessage(
         language === 'hi'
           ? `✨ ${targetName} में अनुवाद सफलतापूर्वक पूरा हुआ!`
           : `✨ Translated to ${targetName} successfully! Listen or apply below.`
       );
+      return translated;
     } catch (err: any) {
       setTranslatedText('');
-      setTranslationError(err?.message || 'Network error while translating voice transcript.');
+      translatedMetaRef.current = null;
+      setTranslationError(
+        err?.message ||
+          (language === 'hi'
+            ? 'अनुवाद के दौरान नेटवर्क त्रुटि हुई।'
+            : 'Network error while translating voice transcript.')
+      );
+      return null;
     } finally {
       setIsTranslating(false);
     }
   };
 
-  const handlePlayTranslatedAudio = (restart = false) => {
-    const textToSpeak = translatedText.trim();
-    if (!textToSpeak) return;
+  const handleTranslate = () => {
+    void runTranslation();
+  };
 
+  const speakInTargetLang = (textToSpeak: string, targetCode: string) => {
     if (!('speechSynthesis' in window)) {
-      setTtsNotice('Speech synthesis playback is not supported in this browser.');
-      return;
-    }
-
-    if (!restart && ttsStatus === 'paused') {
-      window.speechSynthesis.resume();
-      setTtsStatus('playing');
+      setTtsNotice(
+        language === 'hi'
+          ? 'इस ब्राउज़र में ध्वनि प्लेबैक समर्थित नहीं है।'
+          : 'Speech synthesis playback is not supported in this browser.'
+      );
       return;
     }
 
@@ -265,29 +297,61 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     setTtsNotice(null);
 
     const voices = window.speechSynthesis.getVoices();
-    const langPrefix = outputLang.split('-')[0];
+    const langPrefix = targetCode.split('-')[0];
     const matchedVoice =
-      voices.find((v) => v.lang.toLowerCase() === outputLang.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase() === targetCode.toLowerCase()) ||
       voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
 
     if (voices.length > 0 && !matchedVoice) {
-      const targetLabel = SUPPORTED_LANGUAGES.find((l) => l.code === outputLang)?.short || outputLang;
+      const targetLabel = SUPPORTED_LANGUAGES.find((l) => l.code === targetCode)?.short || targetCode;
       setTtsNotice(
-        `No native ${targetLabel} system voice detected on this device; attempting browser fallback synthesis.`
+        language === 'hi'
+          ? `इस डिवाइस पर मूल ${targetLabel} आवाज़ नहीं मिली; ब्राउज़र फ़ॉलबैक आवाज़ से सुनाया जा रहा है।`
+          : `No native ${targetLabel} system voice detected on this device; attempting browser fallback synthesis.`
       );
     }
 
     const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = outputLang;
+    utterance.lang = targetCode;
     if (matchedVoice) utterance.voice = matchedVoice;
     utterance.rate = 0.95;
     utterance.onstart = () => setTtsStatus('playing');
     utterance.onend = () => setTtsStatus('idle');
     utterance.onerror = () => {
       setTtsStatus('idle');
-      setTtsNotice('Audio playback interrupted or unavailable for this regional voice.');
+      setTtsNotice(
+        language === 'hi'
+          ? 'इस क्षेत्रीय आवाज़ के लिए ऑडियो प्लेबैक बाधित या अनुपलब्ध है।'
+          : 'Audio playback interrupted or unavailable for this regional voice.'
+      );
     };
     window.speechSynthesis.speak(utterance);
+  };
+
+  const handlePlayTranslatedAudio = async (restart = false) => {
+    if (!restart && ttsStatus === 'paused') {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.resume();
+        setTtsStatus('playing');
+      }
+      return;
+    }
+
+    const fullText = (spokenTranscript + (interimText ? ' ' + interimText : '')).trim();
+    const isFresh =
+      Boolean(translatedText.trim()) &&
+      translatedMetaRef.current?.targetLang === outputLang &&
+      (!fullText || translatedMetaRef.current?.sourceText === fullText);
+
+    let textToSpeak = isFresh ? translatedText.trim() : '';
+    if (!textToSpeak && fullText) {
+      const translated = await runTranslation(fullText, outputLang);
+      if (!translated) return;
+      textToSpeak = translated;
+    }
+    if (!textToSpeak) return;
+
+    speakInTargetLang(textToSpeak, outputLang);
   };
 
   const handlePauseTranslatedAudio = () => {
@@ -297,9 +361,9 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     }
   };
 
-  const handleApply = () => {
-    const finalText = (translatedText || spokenTranscript || interimText).trim();
-    if (!finalText) {
+  const handleApply = async () => {
+    const fullText = (spokenTranscript + (interimText ? ' ' + interimText : '')).trim();
+    if (!fullText && !translatedText.trim()) {
       setStatusMessage(
         language === 'hi'
           ? 'कृपया पहले कुछ बोलें या टाइप करें।'
@@ -307,9 +371,26 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
       );
       return;
     }
+
+    let finalText = translatedText.trim();
+    const isStale =
+      !finalText ||
+      translatedMetaRef.current?.targetLang !== outputLang ||
+      (fullText && translatedMetaRef.current?.sourceText !== fullText);
+
+    if (isStale && fullText) {
+      if (spokenLang !== outputLang) {
+        const translated = await runTranslation(fullText, outputLang);
+        if (!translated) return;
+        finalText = translated;
+      } else {
+        finalText = fullText;
+      }
+    }
+
     stopListening();
     stopSpeechPlayback();
-    onTranscriptComplete(finalText, outputLang);
+    onTranscriptComplete(finalText || fullText, outputLang);
     onClose();
   };
 
@@ -318,6 +399,7 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
     setSpokenTranscript('');
     committedTranscriptRef.current = '';
     setTranslatedText('');
+    translatedMetaRef.current = null;
     setTranslationError(null);
     setInterimText('');
     setStatusMessage(
@@ -403,6 +485,14 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                     onClick={() => {
                       stopSpeechPlayback();
                       setOutputLang(lang.code);
+                      setTranslatedText('');
+                      setTranslationError(null);
+                      setTtsNotice(null);
+                      translatedMetaRef.current = null;
+                      const currentText = (spokenTranscript + (interimText ? ' ' + interimText : '')).trim();
+                      if (currentText) {
+                        void runTranslation(currentText, lang.code);
+                      }
                     }}
                     className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-all ${
                       outputLang === lang.code
@@ -415,7 +505,9 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                 ))}
               </div>
               <p className="text-[10px] text-[#8C7355] italic">
-                Supports translation & audio playback across all 7 regional languages.
+                {language === 'hi'
+                  ? 'सभी 7 क्षेत्रीय भाषाओं में अनुवाद और ऑडियो प्लेबैक का समर्थन करता है।'
+                  : 'Supports translation & audio playback across all 7 regional languages.'}
               </p>
             </div>
           </div>
@@ -477,6 +569,11 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                 onChange={(e) => {
                   setSpokenTranscript(e.target.value);
                   committedTranscriptRef.current = e.target.value;
+                  if (translatedMetaRef.current && e.target.value.trim() !== translatedMetaRef.current.sourceText) {
+                    setTranslatedText('');
+                    translatedMetaRef.current = null;
+                    setTranslationError(null);
+                  }
                 }}
                 placeholder={
                   language === 'hi'
@@ -544,16 +641,22 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                           onClick={handlePauseTranslatedAudio}
                           className="px-2.5 py-1 bg-[#3E2723] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
-                          <Pause className="w-3 h-3" /> Pause
+                          <Pause className="w-3 h-3" /> {language === 'hi' ? 'रोकें' : 'Pause'}
                         </button>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => handlePlayTranslatedAudio(false)}
+                          onClick={() => void handlePlayTranslatedAudio(false)}
                           className="px-2.5 py-1 bg-[#8B5E34] hover:bg-[#734B26] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Play className="w-3 h-3" />{' '}
-                          {ttsStatus === 'paused' ? 'Resume' : 'Play Translated Audio'}
+                          {ttsStatus === 'paused'
+                            ? language === 'hi'
+                              ? 'जारी रखें'
+                              : 'Resume'
+                            : language === 'hi'
+                            ? 'अनुवादित ऑडियो सुनें'
+                            : 'Play Translated Audio'}
                         </button>
                       )}
                       {ttsStatus !== 'idle' && (
@@ -562,16 +665,16 @@ export const VoiceRecorderModal: React.FC<VoiceRecorderModalProps> = ({
                           onClick={stopSpeechPlayback}
                           className="px-2 py-1 bg-white border border-[#E6D5C3] text-[#3E2723] rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
-                          <Square className="w-3 h-3" /> Stop
+                          <Square className="w-3 h-3" /> {language === 'hi' ? 'बंद करें' : 'Stop'}
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => handlePlayTranslatedAudio(true)}
+                        onClick={() => void handlePlayTranslatedAudio(true)}
                         className="px-2 py-1 bg-white border border-[#E6D5C3] text-[#8B5E34] rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        title="Replay translated audio"
+                        title={language === 'hi' ? 'अनुवादित ऑडियो फिर से सुनें' : 'Replay translated audio'}
                       >
-                        <RotateCcw className="w-3 h-3" /> Replay
+                        <RotateCcw className="w-3 h-3" /> {language === 'hi' ? 'फिर सुनें' : 'Replay'}
                       </button>
                     </div>
                   )}

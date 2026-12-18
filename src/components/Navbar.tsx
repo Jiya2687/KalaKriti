@@ -101,7 +101,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               else onNavigate('home');
             }}
             className="cursor-pointer transition-transform hover:scale-[1.01] shrink-0"
-            title="KalaKriti Home"
+            title={language === 'hi' ? 'कलाकृति होम' : 'KalaKriti Home'}
           >
             <KalaKritiLogo size="md" showSubtitle={true} showTagline={false} />
           </div>
@@ -162,7 +162,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ? 'bg-[#8B5E34] text-white shadow-2xs'
                     : 'text-[#6D5843] hover:text-[#3E2723] hover:bg-[#F5F1EE]'
                 }`}
-                title="Switch to English"
+                title={language === 'hi' ? 'अंग्रेजी में बदलें' : 'Switch to English'}
               >
                 <span>EN</span>
               </button>
@@ -300,13 +300,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {isCustomer && customerType === 'b2b' && (
             <span className="text-xs font-bold text-[#4A6741] px-2 py-1 bg-[#FAF6F0] rounded-lg">
-              🏢 {t.roleB2BTitle} Wholesale
+              🏢 {t.roleB2BTitle} {language === 'hi' ? 'थोक' : 'Wholesale'}
             </span>
           )}
 
           {isArtisan && (
             <span className="text-xs font-bold text-[#8B5E34] px-2 py-1 bg-[#FAF6F0] rounded-lg">
-              🎨 {t.roleArtisanTitle} Dashboard
+              🎨 {t.roleArtisanTitle} {language === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}
             </span>
           )}
 

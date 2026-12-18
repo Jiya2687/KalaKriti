@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import { Order, OrderStatus } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  translateOrderStatus,
+  translatePaymentStatus,
+  translatePaymentMethod,
+  translateAvailabilityStatus,
+  translateCourierPartner,
+  translateRefundStatus,
+} from '../data/translations';
 import { CancelOrderModal } from './CancelOrderModal';
 import { ReturnExchangeModal } from './ReturnExchangeModal';
 import {
@@ -33,15 +41,6 @@ interface DeliveryTrackingProps {
   onRequestExchange?: (orderId: string, reason: string, exchangeDetails: string, comments?: string) => void;
 }
 
-const STEPS: { status: OrderStatus; label: string; icon: any; desc: string }[] = [
-  { status: 'Confirmed', label: 'Order Confirmed', icon: CheckCircle2, desc: 'Availability verified & accepted' },
-  { status: 'Preparing', label: 'Preparing Craft', icon: Package, desc: 'Artisan crafting & quality check' },
-  { status: 'Shipped', label: 'Dispatched', icon: Truck, desc: 'Handed over to courier partner' },
-  { status: 'In Transit', label: 'In Transit', icon: Clock, desc: 'En route between regional sorting hubs' },
-  { status: 'Out for Delivery', label: 'Out for Delivery', icon: MapPin, desc: 'Reaching your address today' },
-  { status: 'Delivered', label: 'Delivered', icon: CheckCircle2, desc: 'Handed over safely' },
-];
-
 export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
   order,
   onBackToOrders,
@@ -51,6 +50,44 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
   onRequestExchange,
 }) => {
   const { language, t } = useLanguage();
+  const STEPS: { status: OrderStatus; label: string; icon: any; desc: string }[] = [
+    {
+      status: 'Confirmed',
+      label: language === 'hi' ? 'ऑर्डर पुष्ट' : 'Order Confirmed',
+      icon: CheckCircle2,
+      desc: language === 'hi' ? 'उपलब्धता सत्यापित व स्वीकृत' : 'Availability verified & accepted',
+    },
+    {
+      status: 'Preparing',
+      label: language === 'hi' ? 'शिल्प तैयारी' : 'Preparing Craft',
+      icon: Package,
+      desc: language === 'hi' ? 'कारीगर द्वारा निर्माण व गुणवत्ता जांच' : 'Artisan crafting & quality check',
+    },
+    {
+      status: 'Shipped',
+      label: language === 'hi' ? 'रवाना किया गया' : 'Dispatched',
+      icon: Truck,
+      desc: language === 'hi' ? 'कूरियर पार्टनर को सौंपा गया' : 'Handed over to courier partner',
+    },
+    {
+      status: 'In Transit',
+      label: language === 'hi' ? 'रास्ते में' : 'In Transit',
+      icon: Clock,
+      desc: language === 'hi' ? 'क्षेत्रीय सॉर्टिंग हब के बीच मार्ग में' : 'En route between regional sorting hubs',
+    },
+    {
+      status: 'Out for Delivery',
+      label: language === 'hi' ? 'डिलीवरी हेतु निकला' : 'Out for Delivery',
+      icon: MapPin,
+      desc: language === 'hi' ? 'आज आपके पते पर पहुंच रहा है' : 'Reaching your address today',
+    },
+    {
+      status: 'Delivered',
+      label: language === 'hi' ? 'डिलीवर हुआ' : 'Delivered',
+      icon: CheckCircle2,
+      desc: language === 'hi' ? 'सुरक्षित रूप से प्राप्त हुआ' : 'Handed over safely',
+    },
+  ];
   const [copiedId, setCopiedId] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showReturnExchangeModal, setShowReturnExchangeModal] = useState(false);
@@ -165,19 +202,20 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                     : 'bg-[#F5F1EE] text-[#8B5E34] border-[#E6D5C3]'
                 }`}
               >
-                {order.status}
+                {translateOrderStatus(order.status, language)}
               </span>
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#FAF9F7] border border-[#E6D5C3] text-[#3E2723]">
-                {language === 'hi' ? 'भुगतान:' : 'Payment:'} {order.paymentStatus}
+                {language === 'hi' ? 'भुगतान:' : 'Payment:'} {translatePaymentStatus(order.paymentStatus, language)}
               </span>
               {order.autoAccepted && (
                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800">
-                  ✓ AI Auto-Accepted
+                  {language === 'hi' ? '✓ AI द्वारा स्वतः स्वीकृत' : '✓ AI Auto-Accepted'}
                 </span>
               )}
               {order.availabilityStatus && (
                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#FAF6F0] border border-[#E6D5C3] text-[#6D5843] capitalize">
-                  Availability: {order.availabilityStatus.replace(/_/g, ' ')}
+                  {language === 'hi' ? 'उपलब्धता:' : 'Availability:'}{' '}
+                  {translateAvailabilityStatus(order.availabilityStatus, language).replace(/_/g, ' ')}
                 </span>
               )}
             </div>
@@ -189,7 +227,9 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                 language === 'hi' ? 'hi-IN' : 'en-IN',
                 { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
               )}
-              {order.expectedPrepText ? ` · Prep: ${order.expectedPrepText}` : ''}
+              {order.expectedPrepText
+                ? ` · ${language === 'hi' ? 'तैयारी समय:' : 'Prep:'} ${order.expectedPrepText}`
+                : ''}
             </p>
             {order.aiAvailabilityNote && (
               <p className="text-[11px] text-[#6D5843] italic mt-1">{order.aiAvailabilityNote}</p>
@@ -205,16 +245,17 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                 type="button"
                 onClick={handleCopyTracking}
                 className="p-1.5 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl text-[#8C7355] hover:text-[#8B5E34] transition-colors"
-                title="Copy tracking number"
+                title={language === 'hi' ? 'ट्रैकिंग नंबर कॉपी करें' : 'Copy tracking number'}
               >
                 {copiedId ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
             <span className="text-xs text-[#3E2723] font-medium flex items-center gap-1 flex-wrap justify-end">
-              <Truck className="w-3.5 h-3.5 text-[#8B5E34]" /> {t.courierPartner}: <strong className="text-[#3E2723]">{order.courierPartner}</strong>
+              <Truck className="w-3.5 h-3.5 text-[#8B5E34]" /> {t.courierPartner}:{' '}
+              <strong className="text-[#3E2723]">{translateCourierPartner(order.courierPartner, language)}</strong>
               {order.courierAutoAssigned && (
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  Auto-Assigned
+                  {language === 'hi' ? 'स्वतः आवंटित' : 'Auto-Assigned'}
                 </span>
               )}
             </span>
@@ -252,7 +293,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
               <span className="text-[11px] font-bold text-red-800 bg-red-100/80 px-2 py-0.5 rounded-md">
                 {order.refundStatus === 'Not Applicable' || order.cancellationDetails.refundStatus === 'Not Applicable'
                   ? (language === 'hi' ? 'रिफंड लागू नहीं (असत्यापित/सीओडी)' : 'No Refund Needed (Unpaid/Unverified)')
-                  : order.refundStatus || order.cancellationDetails.refundStatus || 'Refund Pending'}
+                  : translateRefundStatus(order.refundStatus || order.cancellationDetails.refundStatus, language)}
               </span>
             </div>
             <p className="text-xs text-red-800">
@@ -271,7 +312,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                       ? 'यह ऑर्डर सत्यापित भुगतान के बिना था, इसलिए किसी मौद्रिक रिफंड की आवश्यकता नहीं है।'
                       : 'This order did not have a verified settled payment, so no monetary refund is required.')
                   : (language === 'hi'
-                      ? `₹${order.totalAmount.toLocaleString('en-IN')} की रिफंड प्रक्रिया शुरू हो चुकी है (${order.refundStatus || 'Refund Pending'})।`
+                      ? `₹${order.totalAmount.toLocaleString('en-IN')} की रिफंड प्रक्रिया शुरू हो चुकी है (${translateRefundStatus(order.refundStatus, language)})।`
                       : `Refund of ₹${order.totalAmount.toLocaleString('en-IN')} has been recorded (${order.refundStatus || 'Refund Pending'}).`)}
               </span>
             </div>
@@ -287,7 +328,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                 {language === 'hi' ? 'हस्तशिल्प वापसी अनुरोध सक्रिय है' : 'Craft Return Request In Progress'}
               </span>
               <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-md">
-                {order.status}
+                {translateOrderStatus(order.status, language)}
               </span>
             </div>
             <p className="text-xs text-amber-800">
@@ -313,7 +354,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                 {language === 'hi' ? 'हस्तशिल्प एक्सचेंज अनुरोध प्रक्रियाधीन' : 'Craft Exchange In Progress'}
               </span>
               <span className="text-[11px] font-bold text-blue-900 bg-blue-100 px-2.5 py-0.5 rounded-md">
-                {order.status}
+                {translateOrderStatus(order.status, language)}
               </span>
             </div>
             <p className="text-xs text-blue-800">
@@ -512,7 +553,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
               <User className="w-4 h-4 text-[#8C7355] shrink-0" />
               <span>
                 {language === 'hi' ? 'प्राप्तकर्ता:' : 'Recipient:'}{' '}
-                <strong className="text-sm">{order.shippingDetails?.fullName || 'Valued Customer'}</strong>
+                <strong className="text-sm">{order.shippingDetails?.fullName || (language === 'hi' ? 'ग्राहक' : 'Valued Customer')}</strong>
               </span>
             </div>
 
@@ -553,10 +594,10 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
           <div className="pt-3 border-t border-[#E6D5C3] flex items-center justify-between text-xs text-[#8C7355]">
             <span>
               {language === 'hi' ? 'भुगतान विधि:' : 'Payment Method:'}{' '}
-              <strong className="text-[#3E2723]">{order.paymentMethod}</strong>
+              <strong className="text-[#3E2723]">{translatePaymentMethod(order.paymentMethod, language)}</strong>
             </span>
             <span className="font-bold text-[#8B5E34] bg-[#F5F1EE] border border-[#E6D5C3] px-2 py-0.5 rounded-md">
-              {order.paymentStatus}
+              {translatePaymentStatus(order.paymentStatus, language)}
             </span>
           </div>
         </div>
@@ -598,7 +639,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
                     type="button"
                     onClick={() => onOpenProduct(item.productId)}
                     className="p-1.5 text-xs text-[#8B5E34] hover:bg-[#F5F1EE] rounded-lg"
-                    title="View product"
+                    title={language === 'hi' ? 'उत्पाद देखें' : 'View product'}
                   >
                     <ExternalLink className="w-4 h-4" />
                   </button>

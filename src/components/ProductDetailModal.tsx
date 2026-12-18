@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Product, ArtisanProfile, CustomizationRequest, AuthSession, Order, ProductReview } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import { translateCategory } from '../data/translations';
 import { RequestCustomizationModal } from './RequestCustomizationModal';
 import {
   ShoppingBag,
@@ -18,6 +19,7 @@ import {
   ShieldCheck,
   MessageSquare,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 
 interface ProductDetailModalProps {
@@ -102,7 +104,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isCustomizationOpen, setIsCustomizationOpen] = useState(false);
-  const [voiceStoryLang, setVoiceStoryLang] = useState<string>('hi');
+  const [voiceStoryLang, setVoiceStoryLang] = useState<string>(language === 'hi' ? 'hi' : 'en');
+  const [translatedStories, setTranslatedStories] = useState<Record<string, string>>({});
+  const [isTranslatingStory, setIsTranslatingStory] = useState(false);
+  const [storyTranslateError, setStoryTranslateError] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   // Review state
@@ -203,26 +208,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const getStoryTextByLanguage = (lang: string) => {
-    switch (lang) {
-      case 'hi':
-        return `यह है ${product.name}। ${product.descriptionHindi || product.descriptionEnglish}। यह प्रामाणिक शिल्प ${product.artisanLocation} के सिद्धहस्त शिल्पी ${product.artisanName} द्वारा विशुद्ध भारतीय परंपरा के अनुसार हाथ से रचा गया है।`;
-      case 'gu':
-        return `આ છે ${product.name}। ${product.descriptionEnglish}। આ પરંપરાગત હસ્તકલા ${product.artisanLocation} ના પ્રખ્યાત કારીગર ${product.artisanName} દ્વારા સાચા હૃદયથી બનાવવામાં આવી છે.`;
-      case 'mr':
-        return `हे आहे ${product.name}। ${product.descriptionHindi || product.descriptionEnglish}। हे हस्तकला उत्पादन ${product.artisanLocation} येथील कुशल कारागीर ${product.artisanName} यांनी पारंपरिक तंत्राने घडवले आहे.`;
-      case 'bn':
-        return `এটি হলো ${product.name}। ${product.descriptionEnglish}। এই ঐতিহ্যবাহী হস্তশিল্পটি ${product.artisanLocation}-এর দক্ষ কারিগর ${product.artisanName} পরম যত্ন সহকারে হাতে তৈরি করেছেন।`;
-      case 'ta':
-        return `இது ${product.name} ஆகும். ${product.descriptionEnglish}. இந்த பாரம்பரிய கைவினைப்பொருள் ${product.artisanLocation} நகரைச் சேர்ந்த கலைஞர் ${product.artisanName} அவர்களால் கைவண்ணத்தில் உருவாக்கப்பட்டது.`;
-      case 'te':
-        return `ఇది ${product.name}. ${product.descriptionEnglish}. ఈ సంప్రదాయ చేతివృత్తి కళాఖండాన్ని ${product.artisanLocation} కు చెందిన నిపుణ కళాకారుడు ${product.artisanName} ఎంతో నేర్పుతో తయారుచేశారు.`;
-      case 'en':
-      default:
-        return `This is ${product.name}. ${product.descriptionEnglish}. Crafted with traditional heritage techniques by master artisan ${product.artisanName} hailing from ${product.artisanLocation}. Each piece carries the soul of Indian folk art.`;
-    }
-  };
-
   const getVoiceLangLocale = (lang: string) => {
     switch (lang) {
       case 'hi': return 'hi-IN';
@@ -235,8 +220,110 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }
   };
 
-  const handleTogglePlayAudio = () => {
-    if (!('speechSynthesis' in window)) {
+  const buildEnglishStorySource = (p: Product) =>
+    `This is ${p.name}. ${p.descriptionEnglish}. Crafted using ${p.craftTechnique || 'traditional heritage techniques'} with ${p.materials || 'natural sustainable materials'} by master artisan ${p.artisanName} from ${p.artisanLocation}. Each piece carries the soul of Indian folk art.`;
+
+  const buildHindiFallbackStory = (p: Product) => {
+    const hiDesc = (p.descriptionHindi || '').trim();
+    if (!hiDesc || !/[\u0900-\u097F]/.test(hiDesc)) return '';
+    return `यह प्रामाणिक हस्तशिल्प रचना ${p.artisanLocation} के सिद्धहस्त शिल्पी ${p.artisanName} द्वारा विशुद्ध भारतीय परंपरा के अनुसार हाथ से तैयार की गई है। ${hiDesc}`;
+  };
+
+  const getCachedOrNativeStoryText = (lang: string): string => {
+    if (!product) return '';
+    if (lang === 'en') {
+      return buildEnglishStorySource(product);
+    }
+    const cacheKey = `${product.id}:${lang}`;
+    if (translatedStories[cacheKey]) {
+      return translatedStories[cacheKey];
+    }
+    if (lang === 'hi') {
+      return buildHindiFallbackStory(product);
+    }
+    return '';
+  };
+
+  const fetchTranslatedAudioStory = async (lang: string): Promise<string | null> => {
+    if (!product) return null;
+    if (lang === 'en') return buildEnglishStorySource(product);
+    const cacheKey = `${product.id}:${lang}`;
+    if (translatedStories[cacheKey]) {
+      return translatedStories[cacheKey];
+    }
+
+    setIsTranslatingStory(true);
+    setStoryTranslateError(null);
+    try {
+      const sourceText = buildEnglishStorySource(product);
+      const res = await fetch('/api/gemini/translate-voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: sourceText,
+          sourceLang: 'en-IN',
+          targetLang: getVoiceLangLocale(lang),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.translatedText) {
+        const translated = String(data.translatedText).trim();
+        setTranslatedStories((prev) => ({ ...prev, [cacheKey]: translated }));
+        return translated;
+      }
+      if (lang === 'hi') {
+        const hiFallback = buildHindiFallbackStory(product);
+        if (hiFallback) {
+          setTranslatedStories((prev) => ({ ...prev, [cacheKey]: hiFallback }));
+          return hiFallback;
+        }
+      }
+      setStoryTranslateError(
+        data.error ||
+          (language === 'hi'
+            ? 'इस भाषा में ऑडियो अनुवाद उपलब्ध नहीं है। कृपया सर्वर पर GEMINI_API_KEY जांचें।'
+            : 'Audio translation unavailable for this language. Please check GEMINI_API_KEY on the server.')
+      );
+      return null;
+    } catch (err: any) {
+      if (lang === 'hi') {
+        const hiFallback = buildHindiFallbackStory(product);
+        if (hiFallback) {
+          setTranslatedStories((prev) => ({ ...prev, [cacheKey]: hiFallback }));
+          return hiFallback;
+        }
+      }
+      setStoryTranslateError(
+        err?.message ||
+          (language === 'hi'
+            ? 'ऑडियो अनुवाद करने में समस्या आई।'
+            : 'Failed to translate audio story.')
+      );
+      return null;
+    } finally {
+      setIsTranslatingStory(false);
+    }
+  };
+
+  useEffect(() => {
+    setVoiceStoryLang(language === 'hi' ? 'hi' : 'en');
+    setStoryTranslateError(null);
+  }, [language, product?.id]);
+
+  useEffect(() => {
+    if (!isOpen || !product || activeTab !== 'audio') return;
+    if (voiceStoryLang === 'en') {
+      setStoryTranslateError(null);
+      return;
+    }
+    const cacheKey = `${product.id}:${voiceStoryLang}`;
+    if (!translatedStories[cacheKey]) {
+      void fetchTranslatedAudioStory(voiceStoryLang);
+    }
+  }, [isOpen, product?.id, activeTab, voiceStoryLang]);
+
+  const handleTogglePlayAudio = async () => {
+    if (!('speechSynthesis' in window) || !product) {
       return;
     }
 
@@ -247,9 +334,23 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }
 
     window.speechSynthesis.cancel();
-    const textToSpeak = getStoryTextByLanguage(voiceStoryLang);
+    let textToSpeak = getCachedOrNativeStoryText(voiceStoryLang);
+    if (!textToSpeak) {
+      const translated = await fetchTranslatedAudioStory(voiceStoryLang);
+      if (!translated) return;
+      textToSpeak = translated;
+    }
+
+    const targetLocale = getVoiceLangLocale(voiceStoryLang);
+    const voices = window.speechSynthesis.getVoices();
+    const prefix = targetLocale.split('-')[0].toLowerCase();
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+
     const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = getVoiceLangLocale(voiceStoryLang);
+    utterance.lang = targetLocale;
+    if (matchedVoice) utterance.voice = matchedVoice;
     utterance.rate = 0.95; // Natural storytelling tempo
     utterance.onstart = () => setIsPlayingAudio(true);
     utterance.onend = () => setIsPlayingAudio(false);
@@ -268,11 +369,17 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setReviewError('Please upload a JPG, PNG, or WEBP image.');
+      setReviewError(
+        language === 'hi'
+          ? 'कृपया JPG, PNG या WEBP छवि अपलोड करें।'
+          : 'Please upload a JPG, PNG, or WEBP image.'
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setReviewError('Photo size must be under 5MB.');
+      setReviewError(
+        language === 'hi' ? 'फोटो का आकार 5MB से कम होना चाहिए।' : 'Photo size must be under 5MB.'
+      );
       return;
     }
     try {
@@ -280,7 +387,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       setReviewPhotoUrl(compressed);
       setReviewError(null);
     } catch (err: any) {
-      setReviewError(err?.message || 'Failed to process review photo.');
+      setReviewError(
+        err?.message ||
+          (language === 'hi' ? 'समीक्षा फोटो प्रोसेस करने में विफल।' : 'Failed to process review photo.')
+      );
     }
   };
 
@@ -288,11 +398,19 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     e.preventDefault();
     if (!onAddReview || !authSession?.isAuthenticated) return;
     if (eligibleDeliveredOrders.length === 0) {
-      setReviewError('Only customers with a delivered purchase of this craft can submit a review.');
+      setReviewError(
+        language === 'hi'
+          ? 'केवल इस उत्पाद की डिलीवर की गई खरीद वाले ग्राहक ही समीक्षा लिख सकते हैं।'
+          : 'Only customers with a delivered purchase of this craft can submit a review.'
+      );
       return;
     }
     if (!reviewComment.trim() || reviewComment.trim().length < 5) {
-      setReviewError('Please write at least 5 characters sharing your experience.');
+      setReviewError(
+        language === 'hi'
+          ? 'कृपया अपना अनुभव साझा करते हुए कम से कम 5 अक्षर लिखें।'
+          : 'Please write at least 5 characters sharing your experience.'
+      );
       return;
     }
     setIsSubmittingReview(true);
@@ -304,7 +422,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         orderId: targetOrder.id,
         orderCode: targetOrder.orderCode,
         customerId: authSession.userId,
-        customerName: authSession.userName || 'Verified Buyer',
+        customerName: authSession.userName || (language === 'hi' ? 'सत्यापित खरीदार' : 'Verified Buyer'),
         rating: ratingInput,
         comment: reviewComment.trim(),
         photoUrl: reviewPhotoUrl,
@@ -313,7 +431,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       setReviewPhotoUrl(null);
       setRatingInput(5);
     } catch (err: any) {
-      setReviewError(err?.message || 'Could not submit review.');
+      setReviewError(
+        err?.message || (language === 'hi' ? 'समीक्षा सबमिट नहीं हो सकी।' : 'Could not submit review.')
+      );
     } finally {
       setIsSubmittingReview(false);
     }
@@ -333,7 +453,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 bg-[#F5F1EE] border-b border-[#E6D5C3] shrink-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs uppercase tracking-wider font-bold text-[#8B5E34] bg-white border border-[#E6D5C3] px-2.5 py-0.5 rounded-md">
-              {product.category}
+              {translateCategory(product.category, language)}
             </span>
             {product.productCode && (
               <span className="text-[11px] font-mono font-bold text-[#6D5843] bg-white border border-[#E6D5C3] px-2 py-0.5 rounded-md">
@@ -355,10 +475,26 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     ? 'bg-rose-50 text-rose-600 border-rose-200'
                     : 'bg-white text-[#6D5843] border-[#E6D5C3] hover:text-rose-600'
                 }`}
-                title={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+                title={
+                  isWishlisted
+                    ? language === 'hi'
+                      ? 'विशलिस्ट से हटाएं'
+                      : 'Remove from Wishlist'
+                    : language === 'hi'
+                    ? 'विशलिस्ट में जोड़ें'
+                    : 'Add to Wishlist'
+                }
               >
                 <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-rose-500 text-rose-500' : ''}`} />
-                <span className="hidden sm:inline">{isWishlisted ? 'Saved' : 'Wishlist'}</span>
+                <span className="hidden sm:inline">
+                  {isWishlisted
+                    ? language === 'hi'
+                      ? 'पसंदीदा'
+                      : 'Saved'
+                    : language === 'hi'
+                    ? 'विशलिस्ट'
+                    : 'Wishlist'}
+                </span>
               </button>
             )}
             <button
@@ -447,13 +583,20 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                         {ratingStats.average.toFixed(1)}
                       </span>
                       <span className="text-[#6D5843] font-medium">
-                        {ratingStats.count} {ratingStats.count === 1 ? 'Verified Review' : 'Verified Reviews'}
+                        {ratingStats.count}{' '}
+                        {language === 'hi'
+                          ? 'सत्यापित समीक्षा'
+                          : ratingStats.count === 1
+                          ? 'Verified Review'
+                          : 'Verified Reviews'}
                       </span>
                     </>
                   ) : (
                     <span className="text-[#8C7355] flex items-center gap-1">
                       <Star className="w-3.5 h-3.5 text-[#A68B6D]" />
-                      No reviews yet · Be the first buyer to review
+                      {language === 'hi'
+                        ? 'अभी कोई समीक्षा नहीं · पहले समीक्षक बनें'
+                        : 'No reviews yet · Be the first buyer to review'}
                     </span>
                   )}
                 </button>
@@ -555,25 +698,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     {product.madeToOrder ? (
                       <span className="font-bold text-[#244238] bg-[#EAF2ED] border border-[#244238]/20 px-2.5 py-0.5 rounded-full">
-                        Crafted to Order · ~{product.estimatedPrepHours || 72} hrs prep
+                        {language === 'hi'
+                          ? `ऑर्डर पर निर्मित · ~${product.estimatedPrepHours || 72} घंटे तैयारी`
+                          : `Crafted to Order · ~${product.estimatedPrepHours || 72} hrs prep`}
                       </span>
                     ) : (
                       (() => {
                         const available = Math.max(0, (product.quantity || 0) - (product.reservedQuantity || 0));
                         return available > 0 ? (
                           <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                            {available} ready in stock
-                            {product.reservedQuantity ? ` (${product.reservedQuantity} reserved)` : ''}
+                            {language === 'hi'
+                              ? `${available} स्टॉक में तैयार${product.reservedQuantity ? ` (${product.reservedQuantity} आरक्षित)` : ''}`
+                              : `${available} ready in stock${product.reservedQuantity ? ` (${product.reservedQuantity} reserved)` : ''}`}
                           </span>
                         ) : (
                           <span className="font-bold text-red-800 bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
-                            Currently Out of Stock
+                            {language === 'hi' ? 'वर्तमान में स्टॉक समाप्त' : 'Currently Out of Stock'}
                           </span>
                         );
                       })()
                     )}
                     <span className="text-[#8C7355]">
-                      Est. Prep: ~{product.estimatedPrepHours || 24} hrs
+                      {language === 'hi'
+                        ? `अनुमानित तैयारी: ~${product.estimatedPrepHours || 24} घंटे`
+                        : `Est. Prep: ~${product.estimatedPrepHours || 24} hrs`}
                     </span>
                   </div>
 
@@ -701,7 +849,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                         </p>
                         {product.descriptionEnglish && (
                           <div className="mt-3 p-2.5 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] text-[11px] text-[#8C7355]">
-                            <span className="font-bold block text-[#6D5843]">English Summary:</span>
+                            <span className="font-bold block text-[#6D5843]">अंग्रेज़ी सारांश:</span>
                             {product.descriptionEnglish}
                           </div>
                         )}
@@ -789,19 +937,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     <div className="flex items-center gap-3 pt-1">
                       <button
                         type="button"
+                        disabled={isTranslatingStory}
                         onClick={handleTogglePlayAudio}
-                        className={`p-3.5 rounded-full text-white shadow-xs transition-transform active:scale-95 flex items-center justify-center cursor-pointer ${
+                        className={`p-3.5 rounded-full text-white shadow-xs transition-transform active:scale-95 flex items-center justify-center cursor-pointer disabled:opacity-60 ${
                           isPlayingAudio
                             ? 'bg-[#3E2723] ring-4 ring-[#8B5E34]/30'
                             : 'bg-[#8B5E34] hover:bg-[#734B26]'
                         }`}
                       >
-                        <Volume2 className={`w-5 h-5 ${isPlayingAudio ? 'animate-bounce' : ''}`} />
+                        {isTranslatingStory ? (
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                        ) : (
+                          <Volume2 className={`w-5 h-5 ${isPlayingAudio ? 'animate-bounce' : ''}`} />
+                        )}
                       </button>
                       <div className="flex-1">
                         <h4 className="text-xs font-bold text-[#3E2723] flex items-center gap-2">
                           <span>
-                            {isPlayingAudio
+                            {isTranslatingStory
+                              ? language === 'hi'
+                                ? 'कहानी का अनुवाद हो रहा है...'
+                                : 'Translating craft story...'
+                              : isPlayingAudio
                               ? language === 'hi'
                                 ? '▶ कहानी सुनाई जा रही है...'
                                 : '▶ Narrating Craft Story...'
@@ -818,9 +975,31 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       </div>
                     </div>
 
+                    {storyTranslateError && (
+                      <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-[11px] text-red-700 flex items-center gap-2">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{storyTranslateError}</span>
+                      </div>
+                    )}
+
                     {/* Story Spoken Text Preview */}
                     <div className="p-3 bg-white border border-[#E6D5C3] rounded-xl text-xs text-[#6D5843] italic leading-relaxed">
-                      "{getStoryTextByLanguage(voiceStoryLang)}"
+                      {isTranslatingStory ? (
+                        <span className="flex items-center gap-2 text-[#8B5E34] not-italic font-medium">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          {language === 'hi'
+                            ? 'चयनित भाषा में कहानी का पूर्ण अनुवाद किया जा रहा है...'
+                            : 'Translating complete craft story into the selected language...'}
+                        </span>
+                      ) : getCachedOrNativeStoryText(voiceStoryLang) ? (
+                        `"${getCachedOrNativeStoryText(voiceStoryLang)}"`
+                      ) : (
+                        <span className="not-italic text-[#8C7355]">
+                          {language === 'hi'
+                            ? 'चयनित भाषा में ऑडियो चलाने के लिए ऊपर प्ले बटन दबाएं।'
+                            : 'Click play above to translate and listen to the story in the selected language.'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 )}
@@ -834,7 +1013,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                           <span className="text-3xl font-bold font-serif text-[#3E2723]">
                             {ratingStats.count > 0 ? ratingStats.average.toFixed(1) : '0.0'}
                           </span>
-                          <span className="text-xs text-[#8C7355]">out of 5</span>
+                          <span className="text-xs text-[#8C7355]">
+                            {language === 'hi' ? '5 में से' : 'out of 5'}
+                          </span>
                         </div>
                         <div className="flex items-center justify-center sm:justify-start gap-1 mt-1">
                           {[1, 2, 3, 4, 5].map((s) => (
@@ -849,7 +1030,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                           ))}
                         </div>
                         <p className="text-[11px] text-[#6D5843] mt-1">
-                          Based on {ratingStats.count} verified buyer{ratingStats.count === 1 ? '' : 's'}
+                          {language === 'hi'
+                            ? `${ratingStats.count} सत्यापित खरीदारों पर आधारित`
+                            : `Based on ${ratingStats.count} verified buyer${ratingStats.count === 1 ? '' : 's'}`}
                         </p>
                       </div>
 
@@ -874,14 +1057,18 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       <div className="p-4 bg-white border border-[#E6D5C3] rounded-2xl space-y-3">
                         {!authSession?.isAuthenticated ? (
                           <div className="flex items-center justify-between gap-2 text-xs text-[#6D5843]">
-                            <span>Sign in with the account you purchased with to submit a Verified Purchase review.</span>
+                            <span>
+                              {language === 'hi'
+                                ? 'सत्यापित खरीद समीक्षा सबमिट करने के लिए कृपया अपने खरीदार खाते से साइन इन करें।'
+                                : 'Sign in with the account you purchased with to submit a Verified Purchase review.'}
+                            </span>
                             {onRequireLogin && (
                               <button
                                 type="button"
                                 onClick={onRequireLogin}
                                 className="px-3 py-1.5 bg-[#8B5E34] text-white rounded-xl font-bold shrink-0"
                               >
-                                Sign In
+                                {language === 'hi' ? 'साइन इन' : 'Sign In'}
                               </button>
                             )}
                           </div>
@@ -890,10 +1077,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                             <div className="flex items-center justify-between">
                               <h4 className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
                                 <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                                Write a Verified Purchase Review
+                                {language === 'hi' ? 'सत्यापित खरीद समीक्षा लिखें' : 'Write a Verified Purchase Review'}
                               </h4>
                               <span className="text-[10px] font-mono text-[#8B5E34] bg-[#FAF6F0] px-2 py-0.5 rounded-md border border-[#E6D5C3]">
-                                Order {eligibleDeliveredOrders[0].orderCode || eligibleDeliveredOrders[0].trackingId}
+                                {language === 'hi' ? 'ऑर्डर' : 'Order'}{' '}
+                                {eligibleDeliveredOrders[0].orderCode || eligibleDeliveredOrders[0].trackingId}
                               </span>
                             </div>
 
@@ -921,7 +1109,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                               rows={2}
                               value={reviewComment}
                               onChange={(e) => setReviewComment(e.target.value)}
-                              placeholder="Share quality, finish, packaging, or gifting experience..."
+                              placeholder={
+                                language === 'hi'
+                                  ? 'गुणवत्ता, कारीगरी, पैकेजिंग या उपहार अनुभव साझा करें...'
+                                  : 'Share quality, finish, packaging, or gifting experience...'
+                              }
                               className="w-full p-2.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl text-xs text-[#3E2723] focus:outline-none focus:border-[#8B5E34]"
                             />
 
@@ -940,7 +1132,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                   className="px-3 py-1.5 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl text-[11px] font-semibold text-[#6D5843] flex items-center gap-1.5"
                                 >
                                   <Camera className="w-3.5 h-3.5 text-[#8B5E34]" />
-                                  {reviewPhotoUrl ? 'Change Photo' : 'Add Photo (Optional)'}
+                                  {reviewPhotoUrl
+                                    ? language === 'hi'
+                                      ? 'फोटो बदलें'
+                                      : 'Change Photo'
+                                    : language === 'hi'
+                                    ? 'फोटो जोड़ें (वैकल्पिक)'
+                                    : 'Add Photo (Optional)'}
                                 </button>
                                 {reviewPhotoUrl && (
                                   <img
@@ -956,7 +1154,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                 disabled={isSubmittingReview}
                                 className="px-4 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-xs font-bold rounded-xl disabled:opacity-50"
                               >
-                                {isSubmittingReview ? 'Submitting...' : 'Submit Review'}
+                                {isSubmittingReview
+                                  ? language === 'hi'
+                                    ? 'भेजा जा रहा है...'
+                                    : 'Submitting...'
+                                  : language === 'hi'
+                                  ? 'समीक्षा सबमिट करें'
+                                  : 'Submit Review'}
                               </button>
                             </div>
                             {reviewError && <p className="text-[11px] text-red-600">{reviewError}</p>}
@@ -964,13 +1168,25 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                         ) : alreadyReviewedForProduct ? (
                           <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-2">
                             <ShieldCheck className="w-4 h-4 shrink-0" />
-                            <span>You have already submitted a Verified Purchase review for this craft.</span>
+                            <span>
+                              {language === 'hi'
+                                ? 'आप इस हस्तशिल्प के लिए अपनी सत्यापित खरीद समीक्षा पहले ही दे चुके हैं।'
+                                : 'You have already submitted a Verified Purchase review for this craft.'}
+                            </span>
                           </div>
                         ) : (
                           <div className="text-xs text-[#8C7355] flex items-center gap-2">
                             <ShieldCheck className="w-4 h-4 text-[#8B5E34] shrink-0" />
                             <span>
-                              Reviews are restricted to <strong>Verified Purchases</strong> (customers whose order for this craft is Delivered).
+                              {language === 'hi' ? (
+                                <>
+                                  समीक्षाएं केवल <strong>सत्यापित खरीद (Verified Purchases)</strong> तक सीमित हैं (जिनका ऑर्डर डिलीवर हो चुका है)।
+                                </>
+                              ) : (
+                                <>
+                                  Reviews are restricted to <strong>Verified Purchases</strong> (customers whose order for this craft is Delivered).
+                                </>
+                              )}
                             </span>
                           </div>
                         )}
@@ -980,7 +1196,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     {/* Review List */}
                     {productReviews.length === 0 ? (
                       <div className="py-6 text-center text-xs text-[#8C7355] bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl">
-                        No verified customer reviews yet for this product.
+                        {language === 'hi'
+                          ? 'इस उत्पाद के लिए अभी तक कोई सत्यापित ग्राहक समीक्षा नहीं है।'
+                          : 'No verified customer reviews yet for this product.'}
                       </div>
                     ) : (
                       <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
@@ -998,7 +1216,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                     <span className="text-xs font-bold text-[#3E2723]">{rev.customerName}</span>
                                     {rev.verifiedPurchase && (
                                       <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                        <ShieldCheck className="w-3 h-3" /> Verified Purchase
+                                        <ShieldCheck className="w-3 h-3" />{' '}
+                                        {language === 'hi' ? 'सत्यापित खरीद' : 'Verified Purchase'}
                                       </span>
                                     )}
                                   </div>
@@ -1012,11 +1231,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                       />
                                     ))}
                                     <span className="text-[10px] text-[#8C7355] ml-1.5">
-                                      {new Date(rev.createdAt).toLocaleDateString('en-IN', {
-                                        day: '2-digit',
-                                        month: 'short',
-                                        year: 'numeric',
-                                      })}
+                                      {new Date(rev.createdAt).toLocaleDateString(
+                                        language === 'hi' ? 'hi-IN' : 'en-IN',
+                                        {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          year: 'numeric',
+                                        }
+                                      )}
                                     </span>
                                   </div>
                                 </div>
@@ -1033,7 +1255,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                         }}
                                         className="text-[10px] font-semibold text-[#8B5E34] hover:underline px-1.5 py-0.5"
                                       >
-                                        {isEditing ? 'Cancel' : 'Edit'}
+                                        {isEditing
+                                          ? language === 'hi'
+                                            ? 'रद्द करें'
+                                            : 'Cancel'
+                                          : language === 'hi'
+                                          ? 'संपादित करें'
+                                          : 'Edit'}
                                       </button>
                                     )}
                                     {onDeleteReview && (
@@ -1041,7 +1269,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                         type="button"
                                         onClick={() => onDeleteReview(rev.id)}
                                         className="text-[#8C7355] hover:text-red-600 p-1"
-                                        title="Delete your review"
+                                        title={language === 'hi' ? 'समीक्षा हटाएं' : 'Delete your review'}
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -1083,7 +1311,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                     }}
                                     className="px-3 py-1 bg-[#8B5E34] text-white text-[11px] font-bold rounded-lg"
                                   >
-                                    Save Changes
+                                    {language === 'hi' ? 'बदलाव सहेजें' : 'Save Changes'}
                                   </button>
                                 </div>
                               ) : (
@@ -1102,7 +1330,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                               {rev.artisanReply ? (
                                 <div className="p-2.5 bg-[#FAF6F0] border-l-2 border-[#8B5E34] rounded-r-xl text-[11px] space-y-0.5">
                                   <span className="font-bold text-[#8B5E34] block">
-                                    Artisan Response ({product.artisanName}):
+                                    {language === 'hi'
+                                      ? `कारीगर का उत्तर (${product.artisanName}):`
+                                      : `Artisan Response (${product.artisanName}):`}
                                   </span>
                                   <p className="text-[#3E2723]">{rev.artisanReply}</p>
                                 </div>
@@ -1116,7 +1346,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                       onChange={(e) =>
                                         setReplyDrafts((prev) => ({ ...prev, [rev.id]: e.target.value }))
                                       }
-                                      placeholder="Thank customer or reply to review..."
+                                      placeholder={
+                                        language === 'hi'
+                                          ? 'ग्राहक को धन्यवाद दें या समीक्षा का उत्तर दें...'
+                                          : 'Thank customer or reply to review...'
+                                      }
                                       className="flex-1 px-2.5 py-1.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-lg text-[11px]"
                                     />
                                     <button
@@ -1130,7 +1364,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                       }}
                                       className="px-3 py-1.5 bg-[#8B5E34] text-white rounded-lg text-[11px] font-bold flex items-center gap-1"
                                     >
-                                      <MessageSquare className="w-3 h-3" /> Reply
+                                      <MessageSquare className="w-3 h-3" />{' '}
+                                      {language === 'hi' ? 'उत्तर दें' : 'Reply'}
                                     </button>
                                   </div>
                                 )

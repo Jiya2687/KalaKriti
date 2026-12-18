@@ -190,7 +190,7 @@ export const KalaKritiLogo: React.FC<LogoProps> = ({
             textColor || 'text-[#2B1D16]'
           }`}
         >
-          {language === 'hi' ? 'KALAKRITI' : 'KALAKRITI'}
+          {t.brandName}
         </h1>
         {showSubtitle && (
           <p className="text-sm sm:text-base font-medium text-[#2B1D16] mt-1.5 tracking-tight">
@@ -230,7 +230,7 @@ export const KalaKritiLogo: React.FC<LogoProps> = ({
               textColor || 'text-[#2B1D16]'
             }`}
           >
-            {language === 'hi' ? 'KALAKRITI' : 'KALAKRITI'}
+            {t.brandName}
           </span>
         </div>
         {showSubtitle && (

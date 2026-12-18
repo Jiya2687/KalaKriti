@@ -51,6 +51,13 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
 
+      let isHi = false;
+      try {
+        isHi = localStorage.getItem('kalakriti_language') === 'hi';
+      } catch {
+        isHi = false;
+      }
+
       return (
         <div className="min-h-[50vh] flex items-center justify-center p-6">
           <div className="max-w-md w-full p-8 bg-white border border-[#E6D5C3] rounded-3xl shadow-lg text-center space-y-5">
@@ -60,10 +67,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
             <div className="space-y-2">
               <h3 className="text-lg font-bold font-serif text-[#3E2723]">
-                Something went wrong
+                {isHi ? 'कुछ गलत हो गया' : 'Something went wrong'}
               </h3>
               <p className="text-xs text-[#8C7355] leading-relaxed">
-                An unexpected display issue occurred. Your bag, items, and details have been preserved.
+                {isHi
+                  ? 'प्रदर्शन में अनपेक्षित त्रुटि आई है। आपका बैग, आइटम और विवरण सुरक्षित हैं।'
+                  : 'An unexpected display issue occurred. Your bag, items, and details have been preserved.'}
               </p>
             </div>
 
@@ -73,7 +82,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 onClick={this.handleReset}
                 className="w-full sm:w-auto px-5 py-2.5 bg-[#8B5E34] hover:bg-[#734B26] text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
               >
-                <RefreshCw className="w-3.5 h-3.5" /> Try Again
+                <RefreshCw className="w-3.5 h-3.5" /> {isHi ? 'पुनः प्रयास करें' : 'Try Again'}
               </button>
 
               <button
@@ -81,7 +90,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 onClick={this.handleGoHome}
                 className="w-full sm:w-auto px-5 py-2.5 bg-[#FAF9F7] hover:bg-[#F5F1EE] text-[#3E2723] border border-[#E6D5C3] text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
-                <ShoppingBag className="w-3.5 h-3.5 text-[#8B5E34]" /> Return to Shop
+                <ShoppingBag className="w-3.5 h-3.5 text-[#8B5E34]" /> {isHi ? 'दुकान पर वापस जाएँ' : 'Return to Shop'}
               </button>
             </div>
           </div>

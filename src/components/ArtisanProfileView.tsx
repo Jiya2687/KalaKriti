@@ -170,7 +170,11 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   const handleTranslateOralStory = async () => {
     const sourceText = (formData.story || '').trim();
     if (!sourceText) {
-      setStoryTranslateError('Please dictate or enter your oral craft story first.');
+      setStoryTranslateError(
+        language === 'hi'
+          ? 'कृपया पहले अपनी मौखिक शिल्प कहानी बोलें या लिखें।'
+          : 'Please dictate or enter your oral craft story first.'
+      );
       return;
     }
     setIsTranslatingStory(true);
@@ -188,7 +192,10 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.translatedText) {
         setStoryTranslateError(
-          data.error || 'Story translation unavailable. Ensure GEMINI_API_KEY is configured.'
+          data.error ||
+            (language === 'hi'
+              ? 'कहानी का अनुवाद उपलब्ध नहीं है। सुनिश्चित करें कि GEMINI_API_KEY कॉन्फ़िगर है।'
+              : 'Story translation unavailable. Ensure GEMINI_API_KEY is configured.')
         );
         return;
       }
@@ -198,7 +205,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
         translatedStoryLanguage: storyTranslateTarget,
       }));
     } catch (err: any) {
-      setStoryTranslateError(err?.message || 'Failed to translate oral story.');
+      setStoryTranslateError(
+        err?.message || (language === 'hi' ? 'मौखिक कहानी का अनुवाद करने में विफल।' : 'Failed to translate oral story.')
+      );
     } finally {
       setIsTranslatingStory(false);
     }
@@ -283,12 +292,20 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
 
   const handleSave = () => {
     if (!formData.name.trim() || !formData.craft.trim() || !formData.location.trim()) {
-      setErrorMsg('Please fill in your Name, Craft Category, and Location.');
+      setErrorMsg(
+        language === 'hi'
+          ? 'कृपया अपना नाम, शिल्प श्रेणी और स्थान भरें।'
+          : 'Please fill in your Name, Craft Category, and Location.'
+      );
       return;
     }
 
     if (formData.experienceYears < 0) {
-      setErrorMsg('Experience years cannot be negative. Minimum is 0.');
+      setErrorMsg(
+        language === 'hi'
+          ? 'अनुभव के वर्ष ऋणात्मक नहीं हो सकते। न्यूनतम 0 है।'
+          : 'Experience years cannot be negative. Minimum is 0.'
+      );
       return;
     }
 
@@ -325,31 +342,31 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Sub-Tab Navigation Bar */}
-      <div className="flex items-center gap-2 border-b border-[#E6D5C3] pb-1">
+      <div className="flex items-center gap-2 border-b border-[#E6D5C3] pb-1 overflow-x-auto">
         <button
           type="button"
           onClick={() => setProfileTab('report')}
-          className={`flex items-center gap-2 px-5 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+          className={`flex items-center gap-2 px-5 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
             profileTab === 'report'
               ? 'border-[#8B5E34] text-[#8B5E34]'
               : 'border-transparent text-[#8C7355] hover:text-[#3E2723]'
           }`}
         >
           <BarChart3 className="w-4 h-4" />
-          <span>Annual Impact Report & Progress</span>
+          <span>{language === 'hi' ? 'वार्षिक प्रभाव रिपोर्ट व प्रगति' : 'Annual Impact Report & Progress'}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setProfileTab('details')}
-          className={`flex items-center gap-2 px-5 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+          className={`flex items-center gap-2 px-5 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
             profileTab === 'details'
               ? 'border-[#8B5E34] text-[#8B5E34]'
               : 'border-transparent text-[#8C7355] hover:text-[#3E2723]'
           }`}
         >
           <Edit3 className="w-4 h-4" />
-          <span>Artisan Profile Details & Story</span>
+          <span>{language === 'hi' ? 'कारीगर प्रोफ़ाइल विवरण व कहानी' : 'Artisan Profile Details & Story'}</span>
         </button>
       </div>
 
@@ -370,15 +387,17 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
           <div className="flex items-center justify-between pb-4 border-b border-[#E6D5C3]">
             <div>
               <h2 className="text-xl font-bold font-serif text-[#3E2723]">
-                Artisan Profile & Craft Lineage
+                {language === 'hi' ? 'कारीगर प्रोफ़ाइल एवं शिल्प विरासत' : 'Artisan Profile & Craft Lineage'}
               </h2>
               <p className="text-xs text-[#8C7355]">
-                Your public profile helps conscious buyers connect with your heritage story.
+                {language === 'hi'
+                  ? 'आपकी सार्वजनिक प्रोफ़ाइल ग्राहकों को आपकी शिल्प विरासत से जुड़ने में मदद करती है।'
+                  : 'Your public profile helps conscious buyers connect with your heritage story.'}
               </p>
             </div>
             {isSaved && (
               <span className="text-xs text-green-700 bg-green-50 border border-green-200 px-3 py-1 rounded-full flex items-center gap-1 font-bold">
-                <Check className="w-3.5 h-3.5" /> Changes Saved
+                <Check className="w-3.5 h-3.5" /> {language === 'hi' ? 'बदलाव सहेजे गए' : 'Changes Saved'}
               </span>
             )}
           </div>
@@ -407,16 +426,20 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="absolute inset-0 bg-black/40 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                  title="Change photo"
+                  title={language === 'hi' ? 'फोटो बदलें' : 'Change photo'}
                 >
                   <Camera className="w-6 h-6" />
                 </button>
               </div>
 
               <div>
-                <h3 className="text-sm font-bold text-[#3E2723]">Artisan Profile Photo</h3>
+                <h3 className="text-sm font-bold text-[#3E2723]">
+                  {language === 'hi' ? 'कारीगर प्रोफ़ाइल फोटो' : 'Artisan Profile Photo'}
+                </h3>
                 <p className="text-[11px] text-[#8C7355]">
-                  Add or edit your artisan portrait. Visible to craft collectors and buyers.
+                  {language === 'hi'
+                    ? 'अपना कारीगर चित्र जोड़ें या संपादित करें। यह खरीदारों को दिखाई देता है।'
+                    : 'Add or edit your artisan portrait. Visible to craft collectors and buyers.'}
                 </p>
                 <div className="flex items-center gap-2 pt-2">
                   <input
@@ -432,7 +455,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                     className="px-3 py-1.5 bg-[#8B5E34] hover:bg-[#734B26] text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload / Change Photo</span>
+                    <span>{language === 'hi' ? 'फोटो अपलोड / बदलें' : 'Upload / Change Photo'}</span>
                   </button>
                   {formData.photo && (
                     <button
@@ -441,7 +464,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                       className="px-3 py-1.5 bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Remove</span>
+                      <span>{language === 'hi' ? 'हटाएं' : 'Remove'}</span>
                     </button>
                   )}
                 </div>
@@ -451,7 +474,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="font-bold text-[#3E2723] block mb-1">Full Name *</label>
+              <label className="font-bold text-[#3E2723] block mb-1">
+                {language === 'hi' ? 'पूरा नाम *' : 'Full Name *'}
+              </label>
               <input
                 type="text"
                 value={formData.name}
@@ -461,7 +486,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
             </div>
 
             <div>
-              <label className="font-bold text-[#3E2723] block mb-1">Primary Craft Specialization *</label>
+              <label className="font-bold text-[#3E2723] block mb-1">
+                {language === 'hi' ? 'मुख्य शिल्प विशेषज्ञता *' : 'Primary Craft Specialization *'}
+              </label>
               <input
                 type="text"
                 value={formData.craft}
@@ -471,7 +498,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
             </div>
 
             <div>
-              <label className="font-bold text-[#3E2723] block mb-1">Village / Region & State *</label>
+              <label className="font-bold text-[#3E2723] block mb-1">
+                {language === 'hi' ? 'गाँव / क्षेत्र एवं राज्य *' : 'Village / Region & State *'}
+              </label>
               <input
                 type="text"
                 value={formData.location}
@@ -482,7 +511,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
 
             <div>
               <label className="font-bold text-[#3E2723] block mb-1">
-                Years of Craft Experience * (Non-negative)
+                {language === 'hi'
+                  ? 'शिल्प अनुभव के वर्ष * (गैर-ऋणात्मक)'
+                  : 'Years of Craft Experience * (Non-negative)'}
               </label>
               <input
                 type="number"
@@ -493,12 +524,18 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                 className="w-full p-2.5 bg-white border border-[#E6D5C3] rounded-xl text-[#3E2723] font-bold"
               />
               <p className="text-[10px] text-[#8C7355] mt-0.5">
-                Must be 0 or higher. Represents your lineage experience.
+                {language === 'hi'
+                  ? 'शून्य या उससे अधिक होना चाहिए। यह आपकी पारंपरिक विरासत को दर्शाता है।'
+                  : 'Must be 0 or higher. Represents your lineage experience.'}
               </p>
             </div>
 
             <div>
-              <label className="font-bold text-[#3E2723] block mb-1">Phone Number (For WhatsApp Order Alerts)</label>
+              <label className="font-bold text-[#3E2723] block mb-1">
+                {language === 'hi'
+                  ? 'फ़ोन नंबर (व्हाट्सएप ऑर्डर अलर्ट हेतु)'
+                  : 'Phone Number (For WhatsApp Order Alerts)'}
+              </label>
               <input
                 type="tel"
                 value={formData.phone}
@@ -511,7 +548,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="font-bold text-[#3E2723] block">
-                  UPI ID for Direct Customer QR Payments *
+                  {language === 'hi'
+                    ? 'ग्राहक QR भुगतान हेतु UPI ID *'
+                    : 'UPI ID for Direct Customer QR Payments *'}
                 </label>
                 <button
                   type="button"
@@ -519,7 +558,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   className="text-[11px] font-bold text-[#8B5E34] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
-                  <span>View / Test Store QR</span>
+                  <span>{language === 'hi' ? 'स्टोर QR देखें / जांचें' : 'View / Test Store QR'}</span>
                 </button>
               </div>
 
@@ -535,14 +574,16 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   type="button"
                   onClick={() => setIsQrModalOpen(true)}
                   className="px-3 py-2 bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl font-bold text-[#3E2723] flex items-center gap-1 cursor-pointer"
-                  title="Open QR Section"
+                  title={language === 'hi' ? 'QR अनुभाग खोलें' : 'Open QR Section'}
                 >
                   <QrCode className="w-4 h-4 text-[#8B5E34]" />
                   <span>QR</span>
                 </button>
               </div>
               <p className="text-[10px] text-[#8C7355] mt-0.5">
-                Customer payments from UPI QR scan will be credited directly to this VPA with 0% platform fee.
+                {language === 'hi'
+                  ? 'UPI QR से प्राप्त ग्राहक भुगतान 0% शुल्क के साथ सीधे इस VPA में जमा होगा।'
+                  : 'Customer payments from UPI QR scan will be credited directly to this VPA with 0% platform fee.'}
               </p>
             </div>
 
@@ -550,21 +591,28 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
             <div className="sm:col-span-2 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="font-bold text-[#3E2723] block">
-                  Artisan Biography & Craft Lineage (Written Overview)
+                  {language === 'hi'
+                    ? 'कारीगर जीवनी व शिल्प परंपरा (लिखित परिचय)'
+                    : 'Artisan Biography & Craft Lineage (Written Overview)'}
                 </label>
                 <button
                   type="button"
                   onClick={() => setIsVoiceOpen(true)}
                   className="text-xs font-bold text-[#8B5E34] hover:text-[#734B26] flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Mic className="w-3.5 h-3.5" /> AI Bio Assistant
+                  <Mic className="w-3.5 h-3.5" />{' '}
+                  {language === 'hi' ? 'AI वॉयस बायो सहायक' : 'AI Bio Assistant'}
                 </button>
               </div>
               <textarea
                 value={formData.bio}
                 onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
                 rows={3}
-                placeholder="Tell buyers about your family traditions, raw materials, looms, and techniques..."
+                placeholder={
+                  language === 'hi'
+                    ? 'खरीदारों को अपनी पारिवारिक परंपराओं, कच्चे माल, करघे और तकनीकों के बारे में बताएं...'
+                    : 'Tell buyers about your family traditions, raw materials, looms, and techniques...'
+                }
                 className="w-full p-3 bg-white border border-[#E6D5C3] rounded-xl text-xs leading-relaxed text-[#3E2723]"
               />
             </div>
@@ -578,17 +626,23 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   </div>
                   <div>
                     <h3 className="text-xs font-bold text-[#3E2723]">
-                      Artisan Oral Voice Story (कारीगर मौखिक शिल्प गाथा)
+                      {language === 'hi'
+                        ? 'कारीगर मौखिक शिल्प गाथा (Voice Story)'
+                        : 'Artisan Oral Voice Story (कारीगर मौखिक शिल्प गाथा)'}
                     </h3>
                     <p className="text-[11px] text-[#8C7355]">
-                      Recorded in your own voice or narrated for craft buyers in your regional language.
+                      {language === 'hi'
+                        ? 'अपनी क्षेत्रीय भाषा में खरीदारों के लिए कहानी रिकॉर्ड करें या सुनाएं।'
+                        : 'Recorded in your own voice or narrated for craft buyers in your regional language.'}
                     </p>
                   </div>
                 </div>
 
                 {/* Voice Story Language Selector */}
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-[#3E2723]">Story Language:</span>
+                  <span className="text-[11px] font-bold text-[#3E2723]">
+                    {language === 'hi' ? 'कहानी की भाषा:' : 'Story Language:'}
+                  </span>
                   {[
                     { code: 'hi', label: 'हिन्दी' },
                     { code: 'gu', label: 'ગુજરાતી' },
@@ -620,7 +674,11 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                 value={formData.story || ''}
                 onChange={(e) => setFormData({ ...formData, story: e.target.value })}
                 rows={3}
-                placeholder="Enter or dictate the spoken story of your craft journey, ancestral techniques, and inspiration..."
+                placeholder={
+                  language === 'hi'
+                    ? 'अपनी शिल्प यात्रा, पैतृक तकनीकों और प्रेरणा की कहानी लिखें या बोलकर दर्ज करें...'
+                    : 'Enter or dictate the spoken story of your craft journey, ancestral techniques, and inspiration...'
+                }
                 className="w-full p-3 bg-white border border-[#E6D5C3] rounded-xl text-xs leading-relaxed text-[#3E2723]"
               />
 
@@ -638,7 +696,13 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   >
                     <Mic className="w-4 h-4 text-[#8B5E34]" />
                     <span>
-                      {isRecordingVoiceStory ? 'Listening... Speak Now' : 'Dictate with Voice'}
+                      {isRecordingVoiceStory
+                        ? language === 'hi'
+                          ? 'सुन रहे हैं... अब बोलें'
+                          : 'Listening... Speak Now'
+                        : language === 'hi'
+                        ? 'आवाज़ से बोलकर लिखें'
+                        : 'Dictate with Voice'}
                     </span>
                   </button>
 
@@ -655,12 +719,12 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                     {isPlayingVoiceStory ? (
                       <>
                         <Square className="w-3.5 h-3.5" />
-                        <span>Stop Voice Story</span>
+                        <span>{language === 'hi' ? 'कहानी रोकें' : 'Stop Voice Story'}</span>
                       </>
                     ) : (
                       <>
                         <Play className="w-3.5 h-3.5" />
-                        <span>Listen to Voice Story</span>
+                        <span>{language === 'hi' ? 'वॉयस स्टोरी सुनें' : 'Listen to Voice Story'}</span>
                       </>
                     )}
                   </button>
@@ -672,7 +736,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                     <span className="w-1 h-5 bg-[#8B5E34] animate-pulse delay-75 rounded-full" />
                     <span className="w-1 h-2 bg-[#8B5E34] animate-pulse delay-150 rounded-full" />
                     <span className="w-1 h-4 bg-[#8B5E34] animate-pulse delay-100 rounded-full" />
-                    <span className="text-[11px] font-bold text-[#8B5E34] ml-1">Playing narration</span>
+                    <span className="text-[11px] font-bold text-[#8B5E34] ml-1">
+                      {language === 'hi' ? 'कहानी चल रही है' : 'Playing narration'}
+                    </span>
                   </div>
                 )}
               </div>
@@ -681,10 +747,16 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
               <div className="pt-3 border-t border-[#E6D5C3] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold text-[#3E2723]">Translate Story to:</span>
+                    <span className="text-[11px] font-bold text-[#3E2723]">
+                      {language === 'hi' ? 'कहानी का अनुवाद करें:' : 'Translate Story to:'}
+                    </span>
                     <select
                       value={storyTranslateTarget}
-                      onChange={(e) => setStoryTranslateTarget(e.target.value)}
+                      onChange={(e) => {
+                        const nextLang = e.target.value;
+                        setStoryTranslateTarget(nextLang);
+                        setStoryTranslateError(null);
+                      }}
                       className="px-2.5 py-1 bg-white border border-[#E6D5C3] rounded-lg text-[11px] font-semibold text-[#3E2723]"
                     >
                       {STORY_TRANSLATE_TARGETS.map((tgt) => (
@@ -704,7 +776,15 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>{isTranslatingStory ? 'Translating...' : 'Translate Story (Keep Original)'}</span>
+                      <span>
+                        {isTranslatingStory
+                          ? language === 'hi'
+                            ? 'अनुवाद हो रहा है...'
+                            : 'Translating...'
+                          : language === 'hi'
+                          ? 'कहानी का अनुवाद करें (मूल सुरक्षित रखें)'
+                          : 'Translate Story (Keep Original)'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -720,7 +800,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   <div className="p-3.5 bg-white border border-[#E6D5C3] rounded-xl space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[11px] font-bold text-[#8B5E34]">
-                        Translated Story Preview (
+                        {language === 'hi' ? 'अनुवादित कहानी पूर्वावलोकन (' : 'Translated Story Preview ('}
                         {STORY_TRANSLATE_TARGETS.find(
                           (x) => x.code === (formData.translatedStoryLanguage || storyTranslateTarget)
                         )?.label || formData.translatedStoryLanguage}
@@ -733,11 +813,12 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                       >
                         {isPlayingTranslatedStory ? (
                           <>
-                            <Square className="w-3 h-3" /> Stop Audio
+                            <Square className="w-3 h-3" /> {language === 'hi' ? 'ऑडियो रोकें' : 'Stop Audio'}
                           </>
                         ) : (
                           <>
-                            <Play className="w-3 h-3" /> Play Translated Story
+                            <Play className="w-3 h-3" />{' '}
+                            {language === 'hi' ? 'अनुवादित कहानी सुनें' : 'Play Translated Story'}
                           </>
                         )}
                       </button>
@@ -763,7 +844,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
               className="px-4 py-2 text-xs font-semibold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl flex items-center gap-1.5 cursor-pointer"
             >
               <QrCode className="w-4 h-4" />
-              <span>Inspect Store UPI QR Code</span>
+              <span>{language === 'hi' ? 'स्टोर UPI QR कोड देखें' : 'Inspect Store UPI QR Code'}</span>
             </button>
 
             <button
@@ -771,7 +852,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
               onClick={handleSave}
               className="px-6 py-2.5 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs cursor-pointer"
             >
-              Save Artisan Profile
+              {language === 'hi' ? 'कारीगर प्रोफ़ाइल सहेजें' : 'Save Artisan Profile'}
             </button>
           </div>
         </div>
@@ -789,10 +870,10 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold font-serif text-[#3E2723]">
-                    Artisan Store Direct UPI QR Code
+                    {language === 'hi' ? 'कारीगर स्टोर डायरेक्ट UPI QR कोड' : 'Artisan Store Direct UPI QR Code'}
                   </h3>
                   <p className="text-xs text-[#8C7355]">
-                    Linked to: {formData.name}
+                    {language === 'hi' ? `जुड़ा खाता: ${formData.name}` : `Linked to: ${formData.name}`}
                   </p>
                 </div>
               </div>
@@ -810,9 +891,11 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
             {/* QR Content */}
             <div className="p-6 space-y-4 overflow-y-auto">
               <div className="p-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-center">
-                <span className="text-xs text-[#8C7355] block">Direct Beneficiary Account</span>
+                <span className="text-xs text-[#8C7355] block">
+                  {language === 'hi' ? 'सीधा लाभार्थी खाता' : 'Direct Beneficiary Account'}
+                </span>
                 <span className="text-sm font-bold font-mono text-[#8B5E34]">
-                  {formData.upiId || 'No UPI ID Set'}
+                  {formData.upiId || (language === 'hi' ? 'कोई UPI ID सेट नहीं' : 'No UPI ID Set')}
                 </span>
               </div>
 
@@ -821,14 +904,19 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 space-y-2">
                   <div className="flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-                    <span>{qrError || 'QR code refresh was interrupted.'}</span>
+                    <span>
+                      {qrError ||
+                        (language === 'hi'
+                          ? 'QR कोड रीफ्रेश बाधित हुआ।'
+                          : 'QR code refresh was interrupted.')}
+                    </span>
                   </div>
                   <button
                     type="button"
                     onClick={handleGenerateOrRefreshQr}
                     className="px-3 py-1 bg-[#8B5E34] text-white font-bold rounded-lg hover:bg-[#734B26] transition-colors cursor-pointer"
                   >
-                    🔄 Retry QR Generation
+                    {language === 'hi' ? '🔄 पुनः QR बनाएं' : '🔄 Retry QR Generation'}
                   </button>
                 </div>
               )}
@@ -838,7 +926,9 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                 {qrStatus === 'generating' ? (
                   <div className="w-44 h-44 flex flex-col items-center justify-center space-y-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3]">
                     <RefreshCw className="w-8 h-8 text-[#8B5E34] animate-spin" />
-                    <span className="text-xs font-semibold text-[#8C7355]">Generating QR...</span>
+                    <span className="text-xs font-semibold text-[#8C7355]">
+                      {language === 'hi' ? 'QR बन रहा है...' : 'Generating QR...'}
+                    </span>
                   </div>
                 ) : (
                   <div key={qrKey} className="relative p-3 bg-white border border-[#E6D5C3] rounded-xl shadow-xs">
@@ -876,14 +966,14 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                     type="button"
                     onClick={handleCopyUpi}
                     className="p-1.5 text-[#8C7355] hover:text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-lg transition-colors cursor-pointer"
-                    title="Copy UPI ID"
+                    title={language === 'hi' ? 'UPI ID कॉपी करें' : 'Copy UPI ID'}
                   >
                     {qrCopied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
                   </button>
                 </div>
 
                 <div className="flex items-center justify-between w-full mt-2 pt-2 border-t border-[#E6D5C3]/60 text-[11px] text-[#8C7355]">
-                  <span>Direct Artisan Settlement</span>
+                  <span>{language === 'hi' ? 'प्रत्यक्ष कारीगर निपटान' : 'Direct Artisan Settlement'}</span>
                   <button
                     type="button"
                     disabled={qrStatus === 'generating'}
@@ -891,7 +981,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                     className="font-bold text-[#8B5E34] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${qrStatus === 'generating' ? 'animate-spin' : ''}`} />
-                    <span>Regenerate QR</span>
+                    <span>{language === 'hi' ? 'पुनः QR बनाएं' : 'Regenerate QR'}</span>
                   </button>
                 </div>
               </div>
@@ -907,7 +997,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   className="px-3.5 py-2 text-xs font-semibold text-[#6D5843] hover:text-[#3E2723] hover:bg-white rounded-xl border border-transparent hover:border-[#E6D5C3] transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Previous</span>
+                  <span>{language === 'hi' ? 'पिछला' : 'Previous'}</span>
                 </button>
 
                 {/* QR section -> Exit */}
@@ -916,7 +1006,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                   onClick={() => setIsQrModalOpen(false)}
                   className="px-3.5 py-2 text-xs font-semibold text-[#8C7355] hover:text-[#3E2723] transition-colors cursor-pointer"
                 >
-                  Exit
+                  {language === 'hi' ? 'बाहर निकलें' : 'Exit'}
                 </button>
               </div>
 
@@ -929,7 +1019,7 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
                 }}
                 className="px-5 py-2 text-xs font-bold text-white bg-[#8B5E34] hover:bg-[#734B26] rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <span>Save & Continue</span>
+                <span>{language === 'hi' ? 'सहेजें व आगे बढ़ें' : 'Save & Continue'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
