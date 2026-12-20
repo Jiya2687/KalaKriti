@@ -18,7 +18,11 @@ export function buildRecommendationSections(
 ): RecommendationSection[] {
   // Strictly published and in-stock products
   const eligible = allProducts.filter((p) => p.status === 'published' && (p.quantity ?? 0) > 0);
-  if (eligible.length === 0) return [];
+  // Show recommendation shelves only when there are enough products so shelves don't duplicate the full catalog
+  if (eligible.length <= 2) return [];
+
+  // Target 2-3 products per shelf, always strictly fewer than the full catalog
+  const sectionLimit = eligible.length <= 4 ? 2 : 3;
 
   const productById = new Map(eligible.map((p) => [p.id, p]));
   const wishlistSet = new Set(wishlistIds);
@@ -103,62 +107,66 @@ export function buildRecommendationSections(
 
   const usedIds = new Set<string>();
 
-  // 1. Recommended for You
+  // 1. Recommended for You (2-3 curated products)
   const rankedRecommended = [...eligible].sort((a, b) => scoreProduct(b) - scoreProduct(a));
-  const recommendedForYou = rankedRecommended.slice(0, 4);
+  const recommendedForYou = rankedRecommended.slice(0, sectionLimit);
   recommendedForYou.forEach((p) => usedIds.add(p.id));
 
-  // 2. Similar to Your Wishlist
+  // 2. Similar to Your Wishlist (when user has wishlisted items or catalog is large enough)
   let similarToWishlist: Product[] = [];
   if (wishlistProducts.length > 0) {
     const wishCats = new Set(wishlistProducts.map((w) => w.category));
     const wishAvg =
       wishlistProducts.reduce((s, w) => s + w.price, 0) / wishlistProducts.length;
     similarToWishlist = [...eligible]
-      .filter((p) => !wishlistSet.has(p.id) && !usedIds.has(p.id))
+      .filter((p) => !wishlistSet.has(p.id))
       .sort((a, b) => {
+        const aUnused = usedIds.has(a.id) ? 0 : 10;
+        const bUnused = usedIds.has(b.id) ? 0 : 10;
         const aCat = wishCats.has(a.category) ? 20 : 0;
         const bCat = wishCats.has(b.category) ? 20 : 0;
         const aPrice = Math.max(0, 8 - (Math.abs(a.price - wishAvg) / Math.max(wishAvg, 1)) * 8);
         const bPrice = Math.max(0, 8 - (Math.abs(b.price - wishAvg) / Math.max(wishAvg, 1)) * 8);
-        return bCat + bPrice - (aCat + aPrice);
+        return bUnused + bCat + bPrice - (aUnused + aCat + aPrice);
       })
-      .slice(0, 4);
-  }
-  if (similarToWishlist.length === 0) {
+      .slice(0, sectionLimit);
+    similarToWishlist.forEach((p) => usedIds.add(p.id));
+  } else if (eligible.length >= 8) {
     similarToWishlist = eligible
       .filter((p) => !usedIds.has(p.id) && !wishlistSet.has(p.id))
-      .slice(0, 4);
+      .slice(0, sectionLimit);
+    similarToWishlist.forEach((p) => usedIds.add(p.id));
   }
-  similarToWishlist.forEach((p) => usedIds.add(p.id));
 
-  // 3. Based on Your Previous Purchases
+  // 3. Based on Your Previous Purchases (when user has order history or catalog is large enough)
   let basedOnPurchases: Product[] = [];
   if (purchasedProductIds.size > 0) {
     basedOnPurchases = [...eligible]
-      .filter((p) => !purchasedProductIds.has(p.id) && !usedIds.has(p.id))
+      .filter((p) => !purchasedProductIds.has(p.id))
       .sort((a, b) => {
         const aScore =
+          (usedIds.has(a.id) ? 0 : 10) +
           (purchasedCategories.has(a.category) ? 15 : 0) +
           (purchasedArtisans.has(a.artisanId) ? 10 : 0) +
           (a.sold || 0) * 0.2;
         const bScore =
+          (usedIds.has(b.id) ? 0 : 10) +
           (purchasedCategories.has(b.category) ? 15 : 0) +
           (purchasedArtisans.has(b.artisanId) ? 10 : 0) +
           (b.sold || 0) * 0.2;
         return bScore - aScore;
       })
-      .slice(0, 4);
-  }
-  if (basedOnPurchases.length === 0) {
+      .slice(0, sectionLimit);
+    basedOnPurchases.forEach((p) => usedIds.add(p.id));
+  } else if (eligible.length >= 10) {
     basedOnPurchases = [...eligible]
       .filter((p) => !usedIds.has(p.id))
       .sort((a, b) => (b.sold || 0) - (a.sold || 0))
-      .slice(0, 4);
+      .slice(0, sectionLimit);
+    basedOnPurchases.forEach((p) => usedIds.add(p.id));
   }
-  basedOnPurchases.forEach((p) => usedIds.add(p.id));
 
-  // 4. Explore Indian Handicrafts (category-diverse discovery)
+  // 4. Explore Indian Handicrafts (2-3 category-diverse products)
   const seenCategories = new Set<string>();
   const exploreHandicrafts: Product[] = [];
   for (const p of eligible) {
@@ -168,21 +176,45 @@ export function buildRecommendationSections(
       seenCategories.add(p.category);
       usedIds.add(p.id);
     }
-    if (exploreHandicrafts.length >= 4) break;
+    if (exploreHandicrafts.length >= sectionLimit) break;
   }
-  if (exploreHandicrafts.length < 4) {
+  if (exploreHandicrafts.length < sectionLimit) {
+    for (const p of eligible) {
+      if (!usedIds.has(p.id) && !exploreHandicrafts.some((e) => e.id === p.id)) {
+        exploreHandicrafts.push(p);
+        seenCategories.add(p.category);
+        usedIds.add(p.id);
+      }
+      if (exploreHandicrafts.length >= sectionLimit) break;
+    }
+  }
+  if (exploreHandicrafts.length < sectionLimit) {
+    for (const p of eligible) {
+      if (!seenCategories.has(p.category) && !exploreHandicrafts.some((e) => e.id === p.id)) {
+        exploreHandicrafts.push(p);
+        seenCategories.add(p.category);
+      }
+      if (exploreHandicrafts.length >= sectionLimit) break;
+    }
+  }
+  if (exploreHandicrafts.length < sectionLimit) {
     for (const p of eligible) {
       if (!exploreHandicrafts.some((e) => e.id === p.id)) {
         exploreHandicrafts.push(p);
       }
-      if (exploreHandicrafts.length >= 4) break;
+      if (exploreHandicrafts.length >= sectionLimit) break;
     }
   }
 
-  // 5. Trending Products
+  // 5. Trending Products (2-3 most viewed/ordered products)
+  const trendingScore = (p: Product) => (p.sold || 0) * 4 + (p.views || 0);
   const trendingProducts = [...eligible]
-    .sort((a, b) => (b.sold || 0) * 4 + (b.views || 0) - ((a.sold || 0) * 4 + (a.views || 0)))
-    .slice(0, 4);
+    .sort((a, b) => {
+      const diff = trendingScore(b) - trendingScore(a);
+      if (diff !== 0) return diff;
+      return (usedIds.has(a.id) ? 1 : 0) - (usedIds.has(b.id) ? 1 : 0);
+    })
+    .slice(0, sectionLimit);
 
   const sections: RecommendationSection[] = [
     {
