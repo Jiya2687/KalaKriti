@@ -103,6 +103,7 @@ async function runGeminiInteraction(options: {
   systemInstruction?: string;
   jsonSchema?: Record<string, unknown>;
   models?: readonly string[];
+  timeoutMs?: number;
 }): Promise<string> {
   const ai = getGemini();
   const candidates = options.models || GEMINI_TEXT_MODELS;
@@ -132,7 +133,22 @@ async function runGeminiInteraction(options: {
         };
       }
 
-      const interaction = await ai.interactions.create(payload);
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const interaction = await (options.timeoutMs
+        ? Promise.race([
+            ai.interactions.create(payload),
+            new Promise<never>((_, reject) => {
+              timeoutId = setTimeout(() => {
+                const timeoutErr: any = new Error("AI request timed out");
+                timeoutErr.status = 504;
+                reject(timeoutErr);
+              }, options.timeoutMs);
+            }),
+          ]).finally(() => {
+            if (timeoutId) clearTimeout(timeoutId);
+          })
+        : ai.interactions.create(payload));
+
       return String(interaction.output_text || "").trim();
     } catch (err) {
       lastErr = err;
@@ -1999,15 +2015,29 @@ ${isHi ? 'Also provide "materials", "color", "craftTechnique", and "careInstruct
       }
 
       let mimeType = "image/jpeg";
-      let cleanBase64 = imageBase64;
-      if (imageBase64.startsWith("data:")) {
+      let cleanBase64 = "";
+      if (typeof imageBase64 === "string" && imageBase64.startsWith("data:")) {
         const parts = imageBase64.split(";base64,");
-        mimeType = parts[0].replace("data:", "");
-        cleanBase64 = parts[1];
+        mimeType = parts[0].replace("data:", "") || "image/jpeg";
+        cleanBase64 = parts[1] || "";
+      } else if (typeof imageBase64 === "string" && /^https?:\/\//i.test(imageBase64)) {
+        try {
+          const imgRes = await fetch(imageBase64, { signal: AbortSignal.timeout(4000) });
+          if (imgRes.ok) {
+            const ct = imgRes.headers.get("content-type");
+            if (ct && ct.startsWith("image/")) mimeType = ct.split(";")[0];
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            cleanBase64 = buf.toString("base64");
+          }
+        } catch {
+          cleanBase64 = "";
+        }
+      } else if (typeof imageBase64 === "string") {
+        cleanBase64 = imageBase64;
       }
 
       const prompt = `You are the chief master curator and cataloging AI for KalaKriti, an Indian artisan marketplace.
-Look at this uploaded photo of a handcrafted Indian artisanal product.
+${cleanBase64 ? "Look at this uploaded photo of a handcrafted Indian artisanal product." : "Analyze this handcrafted Indian artisanal product from its title and materials."}
 ${productName ? `The artisan provided the Product Name: "${productName}". Keep or refine this title accurately.` : ""}
 ${materials ? `The artisan provided the Materials Used: "${materials}". Keep or enrich this list of materials.` : ""}
 ${artisanCraft ? `Artisan's primary craft domain: "${artisanCraft}"` : ""}
@@ -2017,11 +2047,16 @@ Provide polished "descriptionEnglish" and natural Devanagari "descriptionHindi".
 ${isHi ? 'Write "pricingReasoning" and "careInstructions" in natural Hindi.' : ""}
 Output valid JSON matching the schema.`;
 
+      const interactionInput: any[] = [];
+      if (cleanBase64) {
+        interactionInput.push({ type: "image", mime_type: mimeType, data: cleanBase64 });
+      }
+      interactionInput.push({ type: "text", text: prompt });
+
       const rawJson = await runGeminiInteraction({
-        input: [
-          { type: "image", mime_type: mimeType, data: cleanBase64 },
-          { type: "text", text: prompt },
-        ],
+        input: interactionInput,
+        models: ["gemini-3.5-flash-lite", "gemini-helium"],
+        timeoutMs: 18000,
         jsonSchema: {
           type: "object",
           properties: {

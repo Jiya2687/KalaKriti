@@ -112,8 +112,9 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
   const draft = getStoredDraft();
 
   // Workflow State: 'upload' -> 'processing' -> 'review' -> 'published'
+  // Never resume into a stalled 'processing' state on page reload
   const [workflowState, setWorkflowState] = useState<'upload' | 'processing' | 'review' | 'published'>(
-    draft?.workflowState || 'upload'
+    draft?.workflowState && draft.workflowState !== 'processing' ? draft.workflowState : 'upload'
   );
 
   // The 3 required inputs: 1. Photo, 2. Product Name, 3. Materials Used
@@ -142,8 +143,10 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
   const [editablePrice, setEditablePrice] = useState<number>(draft?.editablePrice || 1650);
   const [activeDescLang, setActiveDescLang] = useState<'en' | 'hi'>(language === 'hi' ? 'hi' : 'en');
 
-  // Timer ref
+  // Timer & active run refs to guarantee <= 30s completion and clean cancellation
   const timerIntervalRef = useRef<any>(null);
+  const activeRunIdRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Persist draft to sessionStorage
   useEffect(() => {
@@ -169,38 +172,128 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
     }
   }, [workflowState, originalPhoto, productName, materials, enhancedPhoto, generatedProduct, editablePrice]);
 
-  // Helper to apply non-destructive optical studio enhancement on an image URL/base64
-  const enhanceImage = async (dataUrl: string): Promise<string> => {
+  // Helper to apply non-destructive optical studio enhancement and resize so processing stays well under 30s
+  const enhanceImage = async (
+    dataUrl: string
+  ): Promise<{ enhanced: string; aiPayload: string }> => {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = (result: { enhanced: string; aiPayload: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(loadTimeout);
+        resolve(result);
+      };
+
+      const loadTimeout = setTimeout(() => {
+        done({ enhanced: dataUrl, aiPayload: dataUrl });
+      }, 4000);
+
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
-          return;
+        try {
+          const renderScaled = (maxDim: number, quality: number, withFilter: boolean) => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const ratio = Math.min(maxDim / width, maxDim / height);
+              width = Math.max(1, Math.round(width * ratio));
+              height = Math.max(1, Math.round(height * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return dataUrl;
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            if (withFilter) {
+              ctx.filter = 'brightness(108%) contrast(112%) saturate(110%) sepia(3%)';
+            }
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', quality);
+          };
+
+          const enhanced = renderScaled(1200, 0.9, true);
+          const aiPayload = renderScaled(768, 0.8, false);
+          done({ enhanced, aiPayload });
+        } catch {
+          done({ enhanced: dataUrl, aiPayload: dataUrl });
         }
-
-        // Studio warm-linen / pure white subtle base
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Apply optical enhancement filter
-        ctx.filter = 'brightness(108%) contrast(112%) saturate(110%) sepia(3%)';
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        const enhanced = canvas.toDataURL('image/jpeg', 0.94);
-        resolve(enhanced);
       };
-      img.onerror = () => resolve(dataUrl);
+      img.onerror = () => done({ enhanced: dataUrl, aiPayload: dataUrl });
       img.src = dataUrl;
     });
   };
 
-  // Start the 30-Second AI Creation Sequence with the 3 inputs
+  const buildSmartFallbackProduct = (enhancedUrl: string): Partial<Product> => {
+    const combined = `${productName} ${materials} ${artisanProfile.craft || ''}`.toLowerCase();
+    let category: ProductCategory = 'Home Decor';
+    let emoji = '🪷';
+    let suggestedPrice = 1650;
+
+    if (/saree|dupatta|stole|shawl|pashmina|cotton|silk|fabric|weave|handloom|cloth|textile/.test(combined)) {
+      category = 'Textiles & Weaving';
+      emoji = '🧵';
+      suggestedPrice = 2450;
+    } else if (/clay|terracotta|pot|pitcher|vase|ceramic|kulhad|matka|earthen/.test(combined)) {
+      category = 'Pottery & Ceramics';
+      emoji = '🏺';
+      suggestedPrice = 1250;
+    } else if (/jhumka|necklace|bangle|ring|earring|silver|bead|jewel/.test(combined)) {
+      category = 'Jewelry';
+      emoji = '💍';
+      suggestedPrice = 1850;
+    } else if (/wood|sheesham|teak|carv|bamboo|cane|box|tray/.test(combined)) {
+      category = 'Woodwork';
+      emoji = '🪵';
+      suggestedPrice = 1950;
+    } else if (/brass|copper|bronze|dhokra|bell metal|iron|diya|lamp|metal/.test(combined)) {
+      category = 'Metalwork';
+      emoji = '⚒️';
+      suggestedPrice = 2150;
+    } else if (/paint|madhubani|warli|pattachitra|canvas|art|pigment|sketch/.test(combined)) {
+      category = 'Paintings & Art';
+      emoji = '🎨';
+      suggestedPrice = 2300;
+    }
+
+    const cleanName = productName.trim() || `Handcrafted ${artisanProfile.craft || 'Artisan Craft'}`;
+    const cleanMaterials = materials.trim() || 'Pure natural materials & organic pigments';
+
+    return {
+      id: 'prod_' + Date.now(),
+      productCode: generateProductCode(existingProductCodes),
+      name: cleanName,
+      category,
+      materials: cleanMaterials,
+      color: 'Authentic Indian earth palette',
+      craftTechnique: artisanProfile.craft || 'Traditional Indian Handcraft',
+      descriptionEnglish: `Exquisitely handcrafted ${cleanName} made using ${cleanMaterials} with time-honored Indian heritage techniques by ${artisanProfile.name}.`,
+      descriptionHindi: `${artisanProfile.name} द्वारा ${cleanMaterials} और पारंपरिक भारतीय विरासत तकनीकों से निर्मित प्रामाणिक हस्तशिल्प ${cleanName}।`,
+      tags: ['handmade', 'artisan-made', 'indianheritage', 'kalakriti'],
+      price: suggestedPrice,
+      oldPrice: Math.round(suggestedPrice * 1.25),
+      suggestedPrice,
+      minPrice: Math.round(suggestedPrice * 0.75),
+      maxPrice: Math.round(suggestedPrice * 1.3),
+      quantity: 5,
+      status: 'published',
+      emoji,
+      views: 0,
+      sold: 0,
+      imageOriginal: originalPhoto,
+      imageEnhanced: enhancedUrl || originalPhoto,
+      enhanceMode: 'studio',
+      artisanId: artisanProfile.id,
+      artisanName: artisanProfile.name,
+      artisanLocation: artisanProfile.location,
+      createdAt: Date.now(),
+    };
+  };
+
+  // Start the 30-Second AI Creation Sequence with the 3 inputs (guaranteed <= 30s)
   const start30SecondCreation = async () => {
     // Validate the 3 required fields
     if (!originalPhoto) {
@@ -228,56 +321,87 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
       return;
     }
 
+    const runId = ++activeRunIdRef.current;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setValidationError('');
     setWorkflowState('processing');
     setTimerSeconds(0);
+    setProcessingStage(
+      language === 'hi'
+        ? '📸 फोटो को निखारा जा रहा है (स्टूडियो लाइटिंग व स्पष्टता)...'
+        : '📸 Enhancing photo lighting, contrast & studio background...'
+    );
 
-    // Dynamic timer & stage updates
-    let elapsed = 0;
+    // Dynamic timer & stage updates capped strictly at 30 seconds
+    const startedAt = Date.now();
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
 
     timerIntervalRef.current = setInterval(() => {
-      elapsed += 1;
+      const elapsed = Math.min(30, Math.floor((Date.now() - startedAt) / 1000));
       setTimerSeconds(elapsed);
 
-      if (elapsed <= 7) {
+      if (elapsed <= 6) {
         setProcessingStage(
           language === 'hi'
             ? '📸 फोटो को निखारा जा रहा है (स्टूडियो लाइटिंग व स्पष्टता)...'
             : '📸 Enhancing photo lighting, contrast & studio background...'
         );
-      } else if (elapsed <= 16) {
+      } else if (elapsed <= 14) {
         setProcessingStage(
           language === 'hi'
             ? `🧠 AI "${productName}" और "${materials}" के आधार पर शिल्प विश्लेषण कर रहा है...`
             : `🧠 AI analyzing craft technique & materials for "${productName}"...`
         );
-      } else if (elapsed <= 24) {
+      } else if (elapsed <= 22) {
         setProcessingStage(
           language === 'hi'
             ? '✍️ द्विभाषी अंग्रेजी व हिंदी विवरण और खोज टैग तैयार किए जा रहे हैं...'
             : '✍️ Composing bilingual English & Hindi descriptions with search tags...'
         );
-      } else if (elapsed <= 30) {
+      } else {
         setProcessingStage(
           language === 'hi'
             ? '💰 उचित पारिश्रमिक और बाजार मूल्य सीमा की गणना हो रही है...'
             : '💰 Calculating fair artisan wages & market benchmark pricing...'
         );
       }
-    }, 1000);
+    }, 500);
+
+    // Hard 26.5s deadline so the entire listing creation NEVER takes more than 30 seconds
+    let enhancedUrl = originalPhoto;
+    const hardDeadlineTimer = setTimeout(() => {
+      if (activeRunIdRef.current !== runId) return;
+      controller.abort();
+    }, 26500);
+
+    const finalizeReview = (prepared: Partial<Product>, priceVal: number) => {
+      if (activeRunIdRef.current !== runId) return;
+      clearTimeout(hardDeadlineTimer);
+      clearInterval(timerIntervalRef.current);
+      setEditablePrice(priceVal);
+      setGeneratedProduct(prepared);
+      setWorkflowState('review');
+    };
 
     try {
-      // Step 1: Enhance Image
-      const enhanced = await enhanceImage(originalPhoto);
+      // Step 1: Enhance & downscale image (bounded by 4s max)
+      const { enhanced, aiPayload } = await enhanceImage(originalPhoto);
+      if (activeRunIdRef.current !== runId) return;
+      enhancedUrl = enhanced;
       setEnhancedPhoto(enhanced);
 
-      // Step 2: Call Multimodal Gemini AI Image Analysis
+      // Step 2: Call Multimodal Gemini AI Image Analysis (bounded by 26.5s hard deadline)
       const res = await fetch('/api/gemini/analyze-product-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
-          imageBase64: enhanced || originalPhoto,
+          imageBase64: aiPayload || enhanced || originalPhoto,
           artisanCraft: artisanProfile.craft,
           artisanLocation: artisanProfile.location,
           productName: productName.trim(),
@@ -286,7 +410,12 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
         }),
       });
 
+      if (!res.ok) {
+        throw new Error(`AI analysis HTTP ${res.status}`);
+      }
+
       const aiData = await res.json();
+      if (activeRunIdRef.current !== runId) return;
 
       const categoryEmojis: Record<string, string> = {
         'Textiles & Weaving': '🧵',
@@ -298,8 +427,7 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
         'Paintings & Art': '🎨',
       };
 
-      const finalPrice = aiData.suggestedPrice || 1650;
-      setEditablePrice(finalPrice);
+      const finalPrice = Number(aiData.suggestedPrice) || 1650;
 
       const preparedProduct: Partial<Product> = {
         id: 'prod_' + Date.now(),
@@ -319,9 +447,9 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
         price: finalPrice,
         oldPrice: Math.round(finalPrice * 1.25),
         suggestedPrice: finalPrice,
-        minPrice: aiData.minPrice || Math.round(finalPrice * 0.75),
-        maxPrice: aiData.maxPrice || Math.round(finalPrice * 1.3),
-        quantity: aiData.quantity || 5,
+        minPrice: Number(aiData.minPrice) || Math.round(finalPrice * 0.75),
+        maxPrice: Number(aiData.maxPrice) || Math.round(finalPrice * 1.3),
+        quantity: Number(aiData.quantity) || 5,
         status: 'published',
         emoji: categoryEmojis[aiData.category] || '🪷',
         views: 0,
@@ -335,47 +463,17 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
         createdAt: Date.now(),
       };
 
-      setTimeout(() => {
-        clearInterval(timerIntervalRef.current);
-        setGeneratedProduct(preparedProduct);
-        setWorkflowState('review');
-      }, 1500);
-    } catch (err) {
-      console.error('30s AI generation error, using fallback:', err);
-      clearInterval(timerIntervalRef.current);
-
-      const fallback: Partial<Product> = {
-        id: 'prod_' + Date.now(),
-        productCode: generateProductCode(existingProductCodes),
-        name: productName.trim() || `Handcrafted ${artisanProfile.craft || 'Artisan Craft'}`,
-        category: 'Home Decor',
-        materials: materials.trim() || 'Pure natural materials & mineral pigments',
-        color: 'Authentic Indian earth palette',
-        craftTechnique: artisanProfile.craft || 'Traditional Handcraft',
-        descriptionEnglish: `Authentic Indian handcrafted creation featuring ${materials.trim()}, crafted with patience and precision by traditional artisans.`,
-        descriptionHindi: `पारंपरिक कारीगरों द्वारा ${materials.trim()} से धैर्य और प्रामाणिक तकनीकों से तैयार किया गया सुंदर हस्तशिल्प।`,
-        tags: ['handmade', 'artisan-made', 'authentic', 'kalakriti'],
-        price: 1650,
-        oldPrice: 2100,
-        suggestedPrice: 1650,
-        minPrice: 1250,
-        maxPrice: 2200,
-        quantity: 5,
-        status: 'published',
-        emoji: '🪷',
-        views: 0,
-        sold: 0,
-        imageOriginal: originalPhoto,
-        imageEnhanced: originalPhoto,
-        enhanceMode: 'studio',
-        artisanId: artisanProfile.id,
-        artisanName: artisanProfile.name,
-        artisanLocation: artisanProfile.location,
-        createdAt: Date.now(),
-      };
-      setEditablePrice(1650);
-      setGeneratedProduct(fallback);
-      setWorkflowState('review');
+      // Small polish transition only if well within 30s budget
+      const remainingBudget = 28500 - (Date.now() - startedAt);
+      if (remainingBudget > 800) {
+        setTimeout(() => finalizeReview(preparedProduct, finalPrice), 450);
+      } else {
+        finalizeReview(preparedProduct, finalPrice);
+      }
+    } catch {
+      if (activeRunIdRef.current !== runId) return;
+      const fallback = buildSmartFallbackProduct(enhancedUrl);
+      finalizeReview(fallback, fallback.price || 1650);
     }
   };
 
@@ -462,9 +560,11 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
     setWorkflowState('published');
   };
 
-  // Clean up timer on unmount
+  // Clean up timer and in-flight request on unmount
   useEffect(() => {
     return () => {
+      activeRunIdRef.current += 1;
+      if (abortControllerRef.current) abortControllerRef.current.abort();
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     };
   }, []);
@@ -857,6 +957,8 @@ export const ProductReadyIn30Seconds: React.FC<ProductReadyIn30SecondsProps> = (
             <button
               type="button"
               onClick={() => {
+                activeRunIdRef.current += 1;
+                if (abortControllerRef.current) abortControllerRef.current.abort();
                 clearInterval(timerIntervalRef.current);
                 setWorkflowState('upload');
               }}
