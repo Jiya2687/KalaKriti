@@ -29,6 +29,7 @@ import { CustomerShop } from './components/CustomerShop';
 import { CustomerOrdersView } from './components/CustomerOrdersView';
 import { ArtisanDashboardView } from './components/ArtisanDashboardView';
 import { ProductDetailModal } from './components/ProductDetailModal';
+import { RequestCustomizationModal } from './components/RequestCustomizationModal';
 import { CartDrawer } from './components/CartDrawer';
 import { CheckoutView } from './components/CheckoutView';
 import { B2BView } from './components/B2BView';
@@ -245,6 +246,7 @@ export default function App() {
 
   // UI Modal State
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [customizeTargetProduct, setCustomizeTargetProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isAskAiOpen, setIsAskAiOpen] = useState(false);
@@ -372,34 +374,58 @@ export default function App() {
       }
       const { data, error } = await query.order('created_at', { ascending: false });
       if (!error && data && data.length > 0) {
-        const mapped: CustomizationRequest[] = data.map((d: any) => ({
-          id: d.id,
-          productId: d.product_id,
-          productName: d.product_name,
-          productPrice: d.product_price,
-          productImage: d.product_image,
-          productEmoji: d.product_emoji || '🧵',
-          artisanId: d.artisan_id,
-          artisanName: d.artisan_name,
-          artisanLocation: d.artisan_location,
-          customerId: d.customer_id,
-          customerName: d.customer_name,
-          customerPhone: d.customer_phone,
-          customerEmail: d.customer_email,
-          color: d.color,
-          pattern: d.pattern,
-          printDesign: d.print_design,
-          shape: d.shape,
-          size: d.size,
-          quantity: d.quantity || 1,
-          referenceImage: d.reference_image_url,
-          message: d.message,
-          status: d.status || 'Pending',
-          createdAt: d.created_at ? new Date(d.created_at).getTime() : Date.now(),
-          artisanResponse: d.artisan_response,
-          estimatedDays: d.estimated_days,
-          estimatedPrice: d.estimated_price,
-        }));
+        const mapped: CustomizationRequest[] = data.map((d: any) => {
+          const rawMsg = typeof d.message === 'string' ? d.message : '';
+          let cleanMsg = rawMsg;
+          let parsedMaterial: string | undefined;
+          let parsedEngraving: string | undefined;
+          let parsedOccasion: string | undefined;
+
+          const markerIdx = rawMsg.indexOf('\n[KalaKriti Extras] ');
+          const inlineIdx = markerIdx >= 0 ? markerIdx : rawMsg.indexOf('[KalaKriti Extras] ');
+          if (inlineIdx >= 0) {
+            cleanMsg = rawMsg.slice(0, inlineIdx).trim();
+            const extrasRaw = rawMsg.slice(inlineIdx).replace(/^\n?\[KalaKriti Extras\]\s*/, '');
+            extrasRaw.split(' | ').forEach((part) => {
+              if (part.startsWith('Material: ')) parsedMaterial = part.slice('Material: '.length).trim();
+              else if (part.startsWith('Engraving: ')) parsedEngraving = part.slice('Engraving: '.length).trim();
+              else if (part.startsWith('Occasion: ')) parsedOccasion = part.slice('Occasion: '.length).trim();
+            });
+          }
+
+          return {
+            id: d.id,
+            productId: d.product_id,
+            productName: d.product_name,
+            productCategory: (d.product_category || 'Home Decor') as CustomizationRequest['productCategory'],
+            productPrice: d.product_price,
+            productImage: d.product_image,
+            productEmoji: d.product_emoji || '🧵',
+            artisanId: d.artisan_id,
+            artisanName: d.artisan_name,
+            artisanLocation: d.artisan_location,
+            customerId: d.customer_id,
+            customerName: d.customer_name,
+            customerPhone: d.customer_phone,
+            customerEmail: d.customer_email,
+            color: d.color,
+            pattern: d.pattern,
+            printDesign: d.print_design,
+            shape: d.shape,
+            size: d.size,
+            materialFinish: parsedMaterial,
+            personalizationText: parsedEngraving,
+            occasionTimeline: parsedOccasion,
+            quantity: d.quantity || 1,
+            referenceImage: d.reference_image_url,
+            message: cleanMsg,
+            status: d.status || 'Pending',
+            createdAt: d.created_at ? new Date(d.created_at).getTime() : Date.now(),
+            artisanResponse: d.artisan_response,
+            estimatedDays: d.estimated_days,
+            estimatedPrice: d.estimated_price,
+          };
+        });
 
         setCustomizations((prev) => {
           const map = new Map<string, CustomizationRequest>();
@@ -1574,6 +1600,15 @@ export default function App() {
     if (supabase) {
       try {
         const nowIso = new Date(newReq.createdAt).toISOString();
+        const extraParts: string[] = [];
+        if (newReq.materialFinish) extraParts.push(`Material: ${newReq.materialFinish}`);
+        if (newReq.personalizationText) extraParts.push(`Engraving: ${newReq.personalizationText}`);
+        if (newReq.occasionTimeline) extraParts.push(`Occasion: ${newReq.occasionTimeline}`);
+        const serializedMessage =
+          extraParts.length > 0
+            ? `${newReq.message ? `${newReq.message}\n` : ''}[KalaKriti Extras] ${extraParts.join(' | ')}`
+            : newReq.message || '';
+
         const payload = {
           id: newReq.id,
           product_id: newReq.productId,
@@ -1595,7 +1630,7 @@ export default function App() {
           size: newReq.size,
           quantity: newReq.quantity || 1,
           reference_image_url: newReq.referenceImage || null,
-          message: newReq.message || '',
+          message: serializedMessage,
           status: 'Pending',
           created_at: nowIso,
           updated_at: nowIso,
@@ -1910,6 +1945,9 @@ export default function App() {
             activityEvents={activityEvents}
             authSession={authSession}
             onTrackSearch={(q) => trackActivity({ eventType: 'search', searchQuery: q })}
+            customizations={customizations}
+            onRequestCustomization={(p) => setCustomizeTargetProduct(p)}
+            onViewCustomizationOrders={() => setActiveView('my-orders')}
           />
         )}
 
@@ -2076,6 +2114,19 @@ export default function App() {
         onEditReview={handleEditReview}
         onDeleteReview={handleDeleteReview}
         onArtisanReplyReview={handleArtisanReplyReview}
+      />
+
+      {/* Direct Customer Customization Modal (from ProductCard / Custom Craft Studio) */}
+      <RequestCustomizationModal
+        isOpen={!!customizeTargetProduct}
+        onClose={() => setCustomizeTargetProduct(null)}
+        product={customizeTargetProduct}
+        authSession={authSession}
+        onRequireLogin={() => {
+          setCustomizeTargetProduct(null);
+          setActiveView('login');
+        }}
+        onSubmit={handleRequestCustomization}
       />
 
       {/* Footer */}

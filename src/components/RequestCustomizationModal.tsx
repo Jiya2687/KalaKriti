@@ -21,6 +21,9 @@ import {
   LogIn,
   AlertCircle,
   Loader2,
+  Type,
+  Calendar,
+  Feather,
 } from 'lucide-react';
 
 interface RequestCustomizationModalProps {
@@ -47,6 +50,9 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
   const [printDesign, setPrintDesign] = useState('');
   const [shape, setShape] = useState('');
   const [size, setSize] = useState('');
+  const [materialFinish, setMaterialFinish] = useState('');
+  const [personalizationText, setPersonalizationText] = useState('');
+  const [occasionTimeline, setOccasionTimeline] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [message, setMessage] = useState('');
 
@@ -63,6 +69,26 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Reset customization draft whenever modal opens for a product
+  useEffect(() => {
+    if (isOpen && product) {
+      setColor('');
+      setPattern('');
+      setPrintDesign('');
+      setShape('');
+      setSize('');
+      setMaterialFinish('');
+      setPersonalizationText('');
+      setOccasionTimeline('');
+      setQuantity(1);
+      setMessage('');
+      setImageFile(null);
+      setImagePreview(null);
+      setErrorMsg('');
+      setIsSubmitted(false);
+    }
+  }, [isOpen, product?.id]);
 
   // Keep contact info in sync if authSession changes
   useEffect(() => {
@@ -85,6 +111,7 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
     language === 'hi' ? 'मस्टर्ड / हल्दी पीला' : 'Deep Ochre Yellow',
     language === 'hi' ? 'प्राकृतिक कोरा / क्रीम' : 'Natural Raw Cream',
     language === 'hi' ? 'मद्दर लाल (Madder Red)' : 'Earthen Madder Red',
+    language === 'hi' ? 'पन्ना हरा (Emerald)' : 'Forest Emerald Green',
   ];
 
   const quickPatterns = [
@@ -104,8 +131,32 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
   const quickShapes = [
     language === 'hi' ? 'गोल / चक्राकार' : 'Circular / Round',
     language === 'hi' ? 'अंडाकार' : 'Oval Elegance',
+    language === 'hi' ? 'वर्गाकार' : 'Classic Square',
     language === 'hi' ? 'आयताकार' : 'Classic Rectangular',
+    language === 'hi' ? 'षट्कोणीय (Hexagonal)' : 'Hexagonal / Octagonal',
     language === 'hi' ? 'प्राकृतिक स्वरूप' : 'Organic / Asymmetric',
+  ];
+
+  const quickSizes = [
+    language === 'hi' ? 'छोटा / कॉम्पैक्ट' : 'Compact / Small',
+    language === 'hi' ? 'मानक मध्यम' : 'Standard Medium',
+    language === 'hi' ? 'बड़ा / स्टेटमेंट पीस' : 'Large Statement Piece',
+    language === 'hi' ? 'टेबल / दीवार अनुसार कस्टम' : 'Custom Wall / Table Fit',
+  ];
+
+  const quickMaterials = [
+    language === 'hi' ? 'शुद्ध काला कॉटन' : 'Pure Organic Kala Cotton',
+    language === 'hi' ? 'हथकरघा मलबरी सिल्क' : 'Handspun Mulberry Silk',
+    language === 'hi' ? 'प्राकृतिक टेराकोटा मिट्टी' : 'Natural Fired Terracotta',
+    language === 'hi' ? 'एंटीक मैट पीतल फ़िनिश' : 'Antique Matte Brass Finish',
+    language === 'hi' ? 'हस्त-नक्काशीदार शीशम' : 'Hand-Carved Sheesham Wood',
+  ];
+
+  const quickOccasions = [
+    language === 'hi' ? 'सामान्य शिल्प समय (7-10 दिन)' : 'Standard Craft Time (7-10 days)',
+    language === 'hi' ? 'विवाह / उत्सव उपहार' : 'Wedding / Festive Gifting',
+    language === 'hi' ? 'गृह प्रवेश / इंटीरियर सजावट' : 'Housewarming / Home Decor',
+    language === 'hi' ? 'विशिष्ट इवेंट / कॉर्पोरेट बैच' : 'Event / Corporate Keepsake',
   ];
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -222,6 +273,9 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
         printDesign: printDesign.trim() || undefined,
         shape: shape.trim() || undefined,
         size: size.trim() || (language === 'hi' ? 'मानक आकार' : 'Standard Dimensions'),
+        materialFinish: materialFinish.trim() || undefined,
+        personalizationText: personalizationText.trim() || undefined,
+        occasionTimeline: occasionTimeline.trim() || undefined,
         quantity: Math.max(1, quantity),
         message: message.trim(),
         referenceImage: finalImageUrl,
@@ -558,17 +612,140 @@ export const RequestCustomizationModal: React.FC<RequestCustomizationModalProps>
             </div>
 
             {/* Field 5: Custom Dimensions / Size */}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
                 <Ruler className="w-3.5 h-3.5 text-[#8B5E34]" />
                 {t.customSizeLabel}
               </label>
+              <div className="flex flex-wrap gap-1.5">
+                {quickSizes.map((qsz) => (
+                  <button
+                    key={qsz}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSize(qsz);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] rounded-lg border transition-all ${
+                      size === qsz
+                        ? 'bg-[#8B5E34] text-white border-[#8B5E34]'
+                        : 'bg-white text-[#6D5843] border-[#E6D5C3] hover:bg-[#FAF9F7]'
+                    }`}
+                  >
+                    {qsz}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
                 value={size}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => setSize(e.target.value)}
                 placeholder={t.customSizePlaceholder}
+                className="w-full p-2.5 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723]"
+              />
+            </div>
+
+            {/* Field 5B: Material / Craft Finish & Custom Engraving / Monogram */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
+                  <Feather className="w-3.5 h-3.5 text-[#8B5E34]" />
+                  {language === 'hi' ? 'सामग्री और फ़िनिश (Material / Finish)' : 'Material & Craft Finish'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {quickMaterials.map((qm) => (
+                    <button
+                      key={qm}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMaterialFinish(qm);
+                      }}
+                      className={`px-2 py-0.5 text-[10px] rounded-lg border transition-all ${
+                        materialFinish === qm
+                          ? 'bg-[#8B5E34] text-white border-[#8B5E34]'
+                          : 'bg-white text-[#6D5843] border-[#E6D5C3] hover:bg-[#FAF9F7]'
+                      }`}
+                    >
+                      {qm}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={materialFinish}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setMaterialFinish(e.target.value)}
+                  placeholder={
+                    language === 'hi'
+                      ? 'उदा. प्राकृतिक मैट फ़िनिश, शुद्ध रेशम, हस्त-पॉलिश...'
+                      : 'e.g. Matte natural clay, handspun silk, antique polish...'
+                  }
+                  className="w-full p-2.5 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723]"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
+                  <Type className="w-3.5 h-3.5 text-[#8B5E34]" />
+                  {language === 'hi' ? 'नाम / मोनोग्राम / विशेष पाठ' : 'Custom Engraving / Name / Monogram'}
+                </label>
+                <p className="text-[10px] text-[#8C7355]">
+                  {language === 'hi'
+                    ? 'नाम के अक्षर, तिथि या बॉर्डर संदेश लिखें (वैकल्पिक)'
+                    : 'Add initials, family name, blessing, or date (optional)'}
+                </p>
+                <input
+                  type="text"
+                  value={personalizationText}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setPersonalizationText(e.target.value)}
+                  placeholder={
+                    language === 'hi'
+                      ? 'उदा. "शुभ विवाह · आरव & मीरा", या बॉर्डर पर नाम'
+                      : 'e.g. "A & M · Est. 2026" or woven border initials'
+                  }
+                  className="w-full p-2.5 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723]"
+                />
+              </div>
+            </div>
+
+            {/* Field 5C: Occasion & Target Timeline */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-[#3E2723] flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#8B5E34]" />
+                {language === 'hi' ? 'अवसर व डिलीवरी समय-सीमा' : 'Occasion & Preferred Crafting Timeline'}
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {quickOccasions.map((qo) => (
+                  <button
+                    key={qo}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOccasionTimeline(qo);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] rounded-lg border transition-all ${
+                      occasionTimeline === qo
+                        ? 'bg-[#8B5E34] text-white border-[#8B5E34]'
+                        : 'bg-white text-[#6D5843] border-[#E6D5C3] hover:bg-[#FAF9F7]'
+                    }`}
+                  >
+                    {qo}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={occasionTimeline}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => setOccasionTimeline(e.target.value)}
+                placeholder={
+                  language === 'hi'
+                    ? 'उदा. दिवाली उपहार हेतु 15 दिनों के भीतर'
+                    : 'e.g. Wedding gift needed within 14 days, festive packaging...'
+                }
                 className="w-full p-2.5 text-xs bg-white border border-[#E6D5C3] rounded-xl focus:ring-2 focus:ring-[#8B5E34] text-[#3E2723]"
               />
             </div>

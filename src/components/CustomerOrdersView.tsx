@@ -34,6 +34,9 @@ import {
   X,
   Scissors,
   Ruler,
+  Feather,
+  Type,
+  Calendar,
 } from 'lucide-react';
 
 interface CustomerOrdersViewProps {
@@ -825,6 +828,36 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                         </span>
                         <p className="font-semibold text-[#3E2723] mt-0.5">{req.quantity || 1} {language === 'hi' ? 'इकाई' : 'piece(s)'}</p>
                       </div>
+
+                      {req.materialFinish && (
+                        <div>
+                          <span className="text-[#8C7355] block text-[11px] font-medium flex items-center gap-1">
+                            <Feather className="w-3 h-3 text-[#8B5E34]" />{' '}
+                            {language === 'hi' ? 'सामग्री / फ़िनिश' : 'Material & Finish'}
+                          </span>
+                          <p className="font-semibold text-[#3E2723] mt-0.5">{req.materialFinish}</p>
+                        </div>
+                      )}
+
+                      {req.personalizationText && (
+                        <div>
+                          <span className="text-[#8C7355] block text-[11px] font-medium flex items-center gap-1">
+                            <Type className="w-3 h-3 text-[#8B5E34]" />{' '}
+                            {language === 'hi' ? 'नाम / उत्कीर्णन' : 'Personalization / Monogram'}
+                          </span>
+                          <p className="font-semibold text-[#3E2723] mt-0.5">"{req.personalizationText}"</p>
+                        </div>
+                      )}
+
+                      {req.occasionTimeline && (
+                        <div>
+                          <span className="text-[#8C7355] block text-[11px] font-medium flex items-center gap-1">
+                            <Calendar className="w-3 h-3 text-[#8B5E34]" />{' '}
+                            {language === 'hi' ? 'अवसर / समय-सीमा' : 'Occasion & Timeline'}
+                          </span>
+                          <p className="font-semibold text-[#3E2723] mt-0.5">{req.occasionTimeline}</p>
+                        </div>
+                      )}
                     </div>
 
                     {/* Reference Image and Message */}

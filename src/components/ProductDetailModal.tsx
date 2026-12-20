@@ -139,92 +139,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setIsPlayingAudio(false);
   };
 
-  // Close on Escape key
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        stopStoryAudio();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
-
-  const productReviews = useMemo(() => {
-    if (!product) return [];
-    return reviews
-      .filter((r) => r.productId === product.id)
-      .sort((a, b) => b.createdAt - a.createdAt);
-  }, [reviews, product]);
-
-  const ratingStats = useMemo(() => {
-    const count = productReviews.length;
-    if (count === 0) {
-      return {
-        average: 0,
-        count: 0,
-        distribution: [5, 4, 3, 2, 1].map((star) => ({ star, count: 0, pct: 0 })),
-      };
-    }
-    const sum = productReviews.reduce((acc, r) => acc + r.rating, 0);
-    const average = Math.round((sum / count) * 10) / 10;
-    const distribution = [5, 4, 3, 2, 1].map((star) => {
-      const c = productReviews.filter((r) => Math.round(r.rating) === star).length;
-      return { star, count: c, pct: Math.round((c / count) * 100) };
-    });
-    return { average, count, distribution };
-  }, [productReviews]);
-
-  // Verified Purchase check for logged-in customer
-  const { eligibleDeliveredOrders, alreadyReviewedForProduct } = useMemo(() => {
-    if (!product || !authSession?.isAuthenticated) {
-      return { eligibleDeliveredOrders: [] as Order[], alreadyReviewedForProduct: false };
-    }
-    const uid = authSession.userId;
-    const userEmail = authSession.userEmail?.toLowerCase();
-    const matchingDelivered = customerOrders.filter((o) => {
-      if (o.status !== 'Delivered') return false;
-      const containsItem = o.items.some((i) => i.productId === product.id);
-      if (!containsItem) return false;
-      const ownerMatch =
-        o.customerId === uid ||
-        o.buyerId === uid ||
-        (!o.customerId && !o.buyerId && userEmail && o.shippingDetails?.email?.toLowerCase() === userEmail);
-      return Boolean(ownerMatch);
-    });
-
-    const unreviewed = matchingDelivered.filter(
-      (o) => !productReviews.some((r) => r.orderId === o.id && r.customerId === uid)
-    );
-    const hasExistingReview = productReviews.some((r) => r.customerId === uid);
-    return {
-      eligibleDeliveredOrders: unreviewed,
-      alreadyReviewedForProduct: matchingDelivered.length > 0 && unreviewed.length === 0 && hasExistingReview,
-    };
-  }, [product, authSession, customerOrders, productReviews]);
-
-  if (!isOpen || !product) return null;
-
-  // Check if this product belongs to the viewing artisan (only when the active session/role is artisan)
-  const isArtisanRole = currentRole === 'artisan' || authSession?.role === 'artisan';
-  const isOwnProduct =
-    isArtisanRole &&
-    Boolean(
-      (currentArtisanProfile?.id && product.artisanId === currentArtisanProfile.id) ||
-      (currentArtisanProfile?.name &&
-        product.artisanName &&
-        product.artisanName.trim().toLowerCase() === currentArtisanProfile.name.trim().toLowerCase())
-    );
-
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
-
   const getVoiceLangLocale = (lang: string) => {
     switch (lang) {
       case 'hi': return 'hi-IN';
@@ -238,12 +152,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   };
 
   const buildEnglishStorySource = (p: Product) =>
-    `This is ${p.name}. ${p.descriptionEnglish}. Crafted using ${p.craftTechnique || 'traditional heritage techniques'} with ${p.materials || 'natural sustainable materials'} by master artisan ${p.artisanName} from ${p.artisanLocation}. Each piece carries the soul of Indian folk art.`;
+    `This is ${p.name || 'Handcrafted Artifact'}. ${p.descriptionEnglish || ''}. Crafted using ${p.craftTechnique || 'traditional heritage techniques'} with ${p.materials || 'natural sustainable materials'} by master artisan ${p.artisanName || 'Master Artisan'} from ${p.artisanLocation || 'India'}. Each piece carries the soul of Indian folk art.`;
 
   const buildHindiFallbackStory = (p: Product) => {
     const hiDesc = (p.descriptionHindi || '').trim();
     if (!hiDesc || !/[\u0900-\u097F]/.test(hiDesc)) return '';
-    return `यह प्रामाणिक हस्तशिल्प रचना ${p.artisanLocation} के सिद्धहस्त शिल्पी ${p.artisanName} द्वारा विशुद्ध भारतीय परंपरा के अनुसार हाथ से तैयार की गई है। ${hiDesc}`;
+    return `यह प्रामाणिक हस्तशिल्प रचना ${p.artisanLocation || 'भारत'} के सिद्धहस्त शिल्पी ${p.artisanName || 'मास्टर कारीगर'} द्वारा विशुद्ध भारतीय परंपरा के अनुसार हाथ से तैयार की गई है। ${hiDesc}`;
   };
 
   const getCachedOrNativeStoryText = (lang: string): string => {
@@ -328,6 +242,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     }
   };
 
+  // Close on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        stopStoryAudio();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (isOpen && product) {
+      setSelectedQty(1);
+      setActiveTab('details');
+      setIsConfirmingDelete(false);
+      setIsCustomizationOpen(false);
+      setReviewError(null);
+    }
+  }, [isOpen, product?.id]);
+
   useEffect(() => {
     stopStoryAudio();
     setVoiceStoryLang(language === 'hi' ? 'hi' : 'en');
@@ -350,6 +288,78 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       void fetchTranslatedAudioStory(voiceStoryLang);
     }
   }, [isOpen, product?.id, activeTab, voiceStoryLang]);
+
+  const productReviews = useMemo(() => {
+    if (!product) return [];
+    return (reviews || [])
+      .filter((r) => r.productId === product.id)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }, [reviews, product]);
+
+  const ratingStats = useMemo(() => {
+    const count = productReviews.length;
+    if (count === 0) {
+      return {
+        average: 0,
+        count: 0,
+        distribution: [5, 4, 3, 2, 1].map((star) => ({ star, count: 0, pct: 0 })),
+      };
+    }
+    const sum = productReviews.reduce((acc, r) => acc + r.rating, 0);
+    const average = Math.round((sum / count) * 10) / 10;
+    const distribution = [5, 4, 3, 2, 1].map((star) => {
+      const c = productReviews.filter((r) => Math.round(r.rating) === star).length;
+      return { star, count: c, pct: Math.round((c / count) * 100) };
+    });
+    return { average, count, distribution };
+  }, [productReviews]);
+
+  // Verified Purchase check for logged-in customer
+  const { eligibleDeliveredOrders, alreadyReviewedForProduct } = useMemo(() => {
+    if (!product || !authSession?.isAuthenticated) {
+      return { eligibleDeliveredOrders: [] as Order[], alreadyReviewedForProduct: false };
+    }
+    const uid = authSession.userId;
+    const userEmail = authSession.userEmail?.toLowerCase();
+    const matchingDelivered = (customerOrders || []).filter((o) => {
+      if (o.status !== 'Delivered') return false;
+      const containsItem = Array.isArray(o.items) && o.items.some((i) => i.productId === product.id);
+      if (!containsItem) return false;
+      const ownerMatch =
+        o.customerId === uid ||
+        o.buyerId === uid ||
+        (!o.customerId && !o.buyerId && userEmail && o.shippingDetails?.email?.toLowerCase() === userEmail);
+      return Boolean(ownerMatch);
+    });
+
+    const unreviewed = matchingDelivered.filter(
+      (o) => !productReviews.some((r) => r.orderId === o.id && r.customerId === uid)
+    );
+    const hasExistingReview = productReviews.some((r) => r.customerId === uid);
+    return {
+      eligibleDeliveredOrders: unreviewed,
+      alreadyReviewedForProduct: matchingDelivered.length > 0 && unreviewed.length === 0 && hasExistingReview,
+    };
+  }, [product, authSession, customerOrders, productReviews]);
+
+  if (!isOpen || !product) return null;
+
+  // Check if this product belongs to the viewing artisan (only when the active session/role is artisan)
+  const isArtisanRole = currentRole === 'artisan' || authSession?.role === 'artisan';
+  const isOwnProduct =
+    isArtisanRole &&
+    Boolean(
+      (currentArtisanProfile?.id && product.artisanId === currentArtisanProfile.id) ||
+      (currentArtisanProfile?.name &&
+        product.artisanName &&
+        product.artisanName.trim().toLowerCase() === currentArtisanProfile.name.trim().toLowerCase())
+    );
+
+  const handleShare = () => {
+    navigator.clipboard.writeText(window.location.href);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
 
   const handleTogglePlayAudio = async () => {
     if (!product) return;
@@ -577,12 +587,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <div className="p-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-full bg-[#8B5E34] text-white flex items-center justify-center font-bold font-serif">
-                    {product.artisanName.charAt(0)}
+                    {(product.artisanName || 'A').charAt(0)}
                   </div>
                   <div>
-                    <strong className="text-[#3E2723] block">{product.artisanName}</strong>
+                    <strong className="text-[#3E2723] block">
+                      {product.artisanName || (language === 'hi' ? 'मास्टर कारीगर' : 'Master Artisan')}
+                    </strong>
                     <span className="text-[#8C7355] flex items-center gap-0.5 text-[11px]">
-                      <MapPin className="w-3 h-3 text-[#8B5E34]" /> {product.artisanLocation}
+                      <MapPin className="w-3 h-3 text-[#8B5E34]" />{' '}
+                      {product.artisanLocation || (language === 'hi' ? 'भारत' : 'India')}
                     </span>
                   </div>
                 </div>
@@ -1414,7 +1427,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
                 {/* Tags */}
                 <div className="flex flex-wrap gap-1.5 pt-2">
-                  {product.tags.map((tg, idx) => (
+                  {(product.tags || []).map((tg, idx) => (
                     <span
                       key={idx}
                       className="text-[10px] font-medium bg-[#F5F1EE] text-[#6D5843] px-2 py-0.5 rounded-md border border-[#E6D5C3] flex items-center gap-1"

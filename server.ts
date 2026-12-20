@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import {
   catalogStore,
@@ -71,6 +71,109 @@ const audioAi = new GoogleGenAI({
     },
   },
 });
+
+const GEMINI_TEXT_MODELS = ["gemini-helium", "gemini-3.5-flash-lite"] as const;
+const modelCooldownUntil = new Map<string, number>();
+const orderIntelligenceCache = new Map<string, { meta: any; expiresAt: number }>();
+const ORDER_INTELLIGENCE_TTL_MS = 15 * 60 * 1000;
+
+function parseRateLimitInfo(err: unknown): { isRateLimit: boolean; retryMs: number; message: string } {
+  const errObj = err as any;
+  const rawMsg = String(errObj?.message || errObj || "");
+  const status = Number(errObj?.status || errObj?.code || 0);
+  const isRateLimit =
+    status === 429 ||
+    rawMsg.includes("429") ||
+    rawMsg.includes("RESOURCE_EXHAUSTED") ||
+    rawMsg.toLowerCase().includes("quota exceeded");
+
+  let retryMs = 30000;
+  const secMatch = rawMsg.match(/retry(?:\s+in|Delay["']?\s*:\s*["']?)\s*([0-9]+(?:\.[0-9]+)?)s/i);
+  if (secMatch) {
+    const parsedSec = Math.ceil(Number(secMatch[1]) * 1000);
+    if (Number.isFinite(parsedSec) && parsedSec > 0) {
+      retryMs = Math.min(Math.max(parsedSec, 3000), 120000);
+    }
+  }
+  return { isRateLimit, retryMs, message: rawMsg };
+}
+
+async function runGeminiInteraction(options: {
+  input: any;
+  systemInstruction?: string;
+  jsonSchema?: Record<string, unknown>;
+  models?: readonly string[];
+}): Promise<string> {
+  const ai = getGemini();
+  const candidates = options.models || GEMINI_TEXT_MODELS;
+  const now = Date.now();
+  let lastErr: unknown = null;
+
+  for (const model of candidates) {
+    const coolUntil = modelCooldownUntil.get(model) || 0;
+    if (coolUntil > now) {
+      continue;
+    }
+
+    try {
+      const payload: any = {
+        model,
+        input: options.input,
+        store: false,
+      };
+      if (options.systemInstruction) {
+        payload.system_instruction = options.systemInstruction;
+      }
+      if (options.jsonSchema) {
+        payload.response_format = {
+          type: "text",
+          mime_type: "application/json",
+          schema: options.jsonSchema,
+        };
+      }
+
+      const interaction = await ai.interactions.create(payload);
+      return String(interaction.output_text || "").trim();
+    } catch (err) {
+      lastErr = err;
+      const rl = parseRateLimitInfo(err);
+      if (rl.isRateLimit) {
+        modelCooldownUntil.set(model, Date.now() + rl.retryMs);
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  if (lastErr) throw lastErr;
+  const minCooldownLeft = Math.max(
+    1,
+    Math.ceil(
+      (Math.min(...candidates.map((m) => modelCooldownUntil.get(m) || now + 10000)) - now) / 1000
+    )
+  );
+  const quotaErr: any = new Error(
+    `AI quota limit reached temporarily. Please retry in ${minCooldownLeft}s.`
+  );
+  quotaErr.status = 429;
+  throw quotaErr;
+}
+
+function mapGeminiErrorHttp(err: unknown, fallbackMessage: string): { status: number; message: string } {
+  const rl = parseRateLimitInfo(err);
+  if (rl.isRateLimit) {
+    const secs = Math.max(1, Math.ceil(rl.retryMs / 1000));
+    return {
+      status: 429,
+      message: `AI rate limit temporarily reached. Please retry in ${secs}s.`,
+    };
+  }
+  const msg = String((err as any)?.message || fallbackMessage);
+  if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID")) {
+    return { status: 403, message: msg };
+  }
+  return { status: 500, message: msg || fallbackMessage };
+}
 
 const CANONICAL_VOICE_LANG_MAP: Record<string, string> = {
   "hi-in": "hi-IN",
@@ -657,10 +760,8 @@ async function startServer() {
       // Optional Gemini AI availability interpretation note (strictly advisory, never alters stock or final status)
       if (process.env.GEMINI_API_KEY) {
         try {
-          const ai = getGemini();
-          const summaryRes = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
-            contents: `Summarize this handicraft order availability decision in 1 concise, helpful sentence for the customer/artisan without changing any stock numbers or order status.
+          const summaryText = await runGeminiInteraction({
+            input: `Summarize this handicraft order availability decision in 1 concise, helpful sentence for the customer/artisan without changing any stock numbers or order status.
 Status: ${orderRecord.status}
 Prep Estimate: ${orderRecord.expectedPrepText}
 Checks: ${JSON.stringify(
@@ -674,8 +775,8 @@ Checks: ${JSON.stringify(
               }))
             )}`,
           });
-          if (summaryRes.text) {
-            orderRecord.aiAvailabilityNote = summaryRes.text.trim();
+          if (summaryText) {
+            orderRecord.aiAvailabilityNote = summaryText;
           }
         } catch {
           // Non-fatal advisory note
@@ -1558,20 +1659,37 @@ Checks: ${JSON.stringify(
       if (!Array.isArray(clientOrders)) {
         return res.status(400).json({ error: "orders array is required" });
       }
+
+      const now = Date.now();
       const estimates: Record<string, any> = {};
+      const ordersNeedingAi: any[] = [];
+
       for (const o of clientOrders) {
         const serverOrder = orderStore.get(o.id);
-        estimates[o.id] = serverOrder?.aiFulfillmentMeta || computeAiFulfillmentHeuristic({
-          ...o,
-          totalPaise: o.totalPaise || Math.round((Number(o.totalAmount) || 0) * 100),
-          items: (o.items || []).map((i: any) => ({ ...i, qty: Number(i.qty) || 1 })),
-        });
+        const baseline =
+          serverOrder?.aiFulfillmentMeta ||
+          computeAiFulfillmentHeuristic({
+            ...o,
+            totalPaise: o.totalPaise || Math.round((Number(o.totalAmount) || 0) * 100),
+            items: (o.items || []).map((i: any) => ({ ...i, qty: Number(i.qty) || 1 })),
+          });
+        estimates[o.id] = baseline;
+
+        const cacheKey = `${o.id}:${o.status || ""}:${o.updatedAt || o.createdAt || 0}`;
+        const cached = orderIntelligenceCache.get(cacheKey);
+        if (cached && cached.expiresAt > now) {
+          estimates[o.id] = cached.meta;
+          continue;
+        }
+
+        if (o.status !== "Delivered" && o.status !== "Cancelled") {
+          ordersNeedingAi.push({ order: o, cacheKey });
+        }
       }
 
-      if (process.env.GEMINI_API_KEY && clientOrders.length > 0 && clientOrders.length <= 15) {
+      if (process.env.GEMINI_API_KEY && ordersNeedingAi.length > 0 && ordersNeedingAi.length <= 15) {
         try {
-          const ai = getGemini();
-          const compact = clientOrders.map((o: any) => ({
+          const compact = ordersNeedingAi.map(({ order: o }) => ({
             id: o.id,
             orderCode: o.orderCode,
             city: o.shippingDetails?.city,
@@ -1580,46 +1698,62 @@ Checks: ${JSON.stringify(
             totalAmount: o.totalAmount,
             items: (o.items || []).map((i: any) => ({ name: i.name, category: i.category, qty: i.qty })),
           }));
-          const response = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
-            contents: `Estimate artisan preparation time, shipping delay risk, and dispatch priority for these handicraft orders. Return JSON array "orders".\n${JSON.stringify(compact)}`,
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                  orders: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        id: { type: Type.STRING },
-                        estimatedPrepHours: { type: Type.NUMBER },
-                        estimatedPrepText: { type: Type.STRING },
-                        delayRisk: { type: Type.STRING },
-                        delayReason: { type: Type.STRING },
-                        priority: { type: Type.STRING },
-                        priorityScore: { type: Type.NUMBER },
-                      },
-                      required: ["id", "estimatedPrepHours", "estimatedPrepText", "delayRisk", "delayReason", "priority"],
+
+          const rawJson = await runGeminiInteraction({
+            input: `Estimate artisan preparation time, shipping delay risk, and dispatch priority for these handicraft orders. Return JSON object with "orders" array.\n${JSON.stringify(compact)}`,
+            jsonSchema: {
+              type: "object",
+              properties: {
+                orders: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string" },
+                      estimatedPrepHours: { type: "number" },
+                      estimatedPrepText: { type: "string" },
+                      delayRisk: { type: "string" },
+                      delayReason: { type: "string" },
+                      priority: { type: "string" },
+                      priorityScore: { type: "number" },
                     },
+                    required: ["id", "estimatedPrepHours", "estimatedPrepText", "delayRisk", "delayReason", "priority"],
                   },
                 },
               },
+              required: ["orders"],
             },
           });
-          const parsed = JSON.parse(response.text || "{}");
+
+          const parsed = JSON.parse(stripJsonCodeFence(rawJson || "{}"));
+          const keyById = new Map(ordersNeedingAi.map((x) => [x.order.id, x.cacheKey]));
           for (const item of parsed.orders || []) {
-            if (item?.id) {
-              estimates[item.id] = {
+            if (item?.id && estimates[item.id]) {
+              const enriched = {
                 ...estimates[item.id],
                 ...item,
                 generatedAt: Date.now(),
               };
+              estimates[item.id] = enriched;
+              const ck = keyById.get(item.id);
+              if (ck) {
+                orderIntelligenceCache.set(ck, {
+                  meta: enriched,
+                  expiresAt: Date.now() + ORDER_INTELLIGENCE_TTL_MS,
+                });
+              }
             }
           }
-        } catch (aiErr) {
-          console.warn("Order intelligence AI fallback used:", aiErr);
+        } catch (aiErr: any) {
+          // Cache baseline briefly when rate-limited so repeated UI mounts don't re-hit quota
+          const rl = parseRateLimitInfo(aiErr);
+          const briefTtl = rl.isRateLimit ? rl.retryMs : 60000;
+          for (const { order: o, cacheKey } of ordersNeedingAi) {
+            orderIntelligenceCache.set(cacheKey, {
+              meta: estimates[o.id],
+              expiresAt: Date.now() + briefTtl,
+            });
+          }
         }
       }
 
@@ -1689,7 +1823,6 @@ Checks: ${JSON.stringify(
         tags: p.tags,
       }));
 
-      const ai = getGemini();
       const prompt = `Analyze the uploaded craft/product photograph carefully for KalaKriti's visual search engine.
 1. Extract visual craft traits: craftType, category (best fit among Textiles & Weaving, Pottery & Ceramics, Jewelry, Woodwork, Metalwork, Home Decor, Paintings & Art), colors, materials, patterns, and a concise 1-sentence visual summary.
 2. Score and rank ONLY products from the provided live KalaKriti catalog list below. NEVER invent product IDs or products outside this list. Only include products with genuine similarity (score 30-100). If nothing matches reasonably, return an empty matches array.
@@ -1697,48 +1830,44 @@ Checks: ${JSON.stringify(
 Catalog:
 ${JSON.stringify(compactCatalog)}`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: [
-          { inlineData: { mimeType, data: cleanBase64 } },
-          { text: prompt },
+      const rawJson = await runGeminiInteraction({
+        input: [
+          { type: "image", mime_type: mimeType, data: cleanBase64 },
+          { type: "text", text: prompt },
         ],
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              traits: {
-                type: Type.OBJECT,
-                properties: {
-                  craftType: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  colors: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  materials: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  patterns: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  summary: { type: Type.STRING },
-                },
-                required: ["craftType", "category", "colors", "materials", "patterns", "summary"],
+        jsonSchema: {
+          type: "object",
+          properties: {
+            traits: {
+              type: "object",
+              properties: {
+                craftType: { type: "string" },
+                category: { type: "string" },
+                colors: { type: "array", items: { type: "string" } },
+                materials: { type: "array", items: { type: "string" } },
+                patterns: { type: "array", items: { type: "string" } },
+                summary: { type: "string" },
               },
-              matches: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    productId: { type: Type.STRING },
-                    score: { type: Type.NUMBER },
-                    reason: { type: Type.STRING },
-                  },
-                  required: ["productId", "score", "reason"],
+              required: ["craftType", "category", "colors", "materials", "patterns", "summary"],
+            },
+            matches: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  productId: { type: "string" },
+                  score: { type: "number" },
+                  reason: { type: "string" },
                 },
+                required: ["productId", "score", "reason"],
               },
             },
-            required: ["traits", "matches"],
           },
+          required: ["traits", "matches"],
         },
       });
 
-      const parsed = JSON.parse(response.text || "{}");
+      const parsed = JSON.parse(stripJsonCodeFence(rawJson || "{}"));
       const validIds = new Set(compactCatalog.map((c: any) => c.id));
       const filteredMatches = (parsed.matches || [])
         .filter((m: any) => validIds.has(m.productId) && Number(m.score) >= 25)
@@ -1756,13 +1885,13 @@ ${JSON.stringify(compactCatalog)}`;
         matches: filteredMatches,
       });
     } catch (err: any) {
-      console.error("Visual search error:", err);
-      return res.status(500).json({ error: err.message || "Visual search failed" });
+      const mapped = mapGeminiErrorHttp(err, "Visual search failed");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
   // ============================================================================
-  // EXISTING GEMINI ROUTES (Upgraded strictly to gemini-4-hydrogen)
+  // EXISTING GEMINI ROUTES (Interactions API · gemini-helium with flash-lite fallback)
   // ============================================================================
   app.post("/api/gemini/generate-listing", async (req, res) => {
     try {
@@ -1789,7 +1918,6 @@ ${JSON.stringify(compactCatalog)}`;
         });
       }
 
-      const ai = getGemini();
       const prompt = `You are the lead product cataloger for KalaKriti, an authentic Indian artisanal marketplace empowering rural craftspeople.
 Analyze this artisan's spoken or written product description:
 "${description}"
@@ -1799,34 +1927,30 @@ Extract and generate a complete, high-converting, respectful product listing in 
 The listing must respect traditional craftsmanship, highlight natural materials, and provide both polished English ("descriptionEnglish") and natural Hindi ("descriptionHindi" in Devanagari script) descriptions.
 ${isHi ? 'Also provide "materials", "color", "craftTechnique", and "careInstructions" in natural Hindi (keep "category" strictly as one of the English enum values).' : ""}`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              name: { type: Type.STRING, description: "A catchy, authentic product title (30-60 chars)" },
-              category: { type: Type.STRING, description: "One of: Textiles & Weaving, Pottery & Ceramics, Jewelry, Woodwork, Metalwork, Home Decor, Paintings & Art" },
-              materials: { type: Type.STRING },
-              color: { type: Type.STRING },
-              craftTechnique: { type: Type.STRING },
-              descriptionEnglish: { type: Type.STRING },
-              descriptionHindi: { type: Type.STRING },
-              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-              estimatedLaborHours: { type: Type.NUMBER },
-              careInstructions: { type: Type.STRING },
-            },
-            required: ["name", "category", "materials", "craftTechnique", "descriptionEnglish", "descriptionHindi", "tags"],
+      const rawJson = await runGeminiInteraction({
+        input: prompt,
+        jsonSchema: {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "A catchy, authentic product title (30-60 chars)" },
+            category: { type: "string", description: "One of: Textiles & Weaving, Pottery & Ceramics, Jewelry, Woodwork, Metalwork, Home Decor, Paintings & Art" },
+            materials: { type: "string" },
+            color: { type: "string" },
+            craftTechnique: { type: "string" },
+            descriptionEnglish: { type: "string" },
+            descriptionHindi: { type: "string" },
+            tags: { type: "array", items: { type: "string" } },
+            estimatedLaborHours: { type: "number" },
+            careInstructions: { type: "string" },
           },
+          required: ["name", "category", "materials", "craftTechnique", "descriptionEnglish", "descriptionHindi", "tags"],
         },
       });
 
-      return res.json(JSON.parse(response.text || "{}"));
+      return res.json(JSON.parse(stripJsonCodeFence(rawJson || "{}")));
     } catch (err: any) {
-      console.error("Generate listing error:", err);
-      return res.status(500).json({ error: err.message || "Failed to generate listing" });
+      const mapped = mapGeminiErrorHttp(err, "Failed to generate listing");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
@@ -1874,7 +1998,6 @@ ${isHi ? 'Also provide "materials", "color", "craftTechnique", and "careInstruct
         });
       }
 
-      const ai = getGemini();
       let mimeType = "image/jpeg";
       let cleanBase64 = imageBase64;
       if (imageBase64.startsWith("data:")) {
@@ -1894,54 +2017,50 @@ Provide polished "descriptionEnglish" and natural Devanagari "descriptionHindi".
 ${isHi ? 'Write "pricingReasoning" and "careInstructions" in natural Hindi.' : ""}
 Output valid JSON matching the schema.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: [
-          { inlineData: { mimeType, data: cleanBase64 } },
-          { text: prompt },
+      const rawJson = await runGeminiInteraction({
+        input: [
+          { type: "image", mime_type: mimeType, data: cleanBase64 },
+          { type: "text", text: prompt },
         ],
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              name: { type: Type.STRING },
-              category: { type: Type.STRING },
-              materials: { type: Type.STRING },
-              color: { type: Type.STRING },
-              craftTechnique: { type: Type.STRING },
-              descriptionEnglish: { type: Type.STRING },
-              descriptionHindi: { type: Type.STRING },
-              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-              suggestedPrice: { type: Type.NUMBER },
-              minPrice: { type: Type.NUMBER },
-              maxPrice: { type: Type.NUMBER },
-              pricingReasoning: { type: Type.STRING },
-              estimatedLaborHours: { type: Type.NUMBER },
-              careInstructions: { type: Type.STRING },
-              quantity: { type: Type.NUMBER },
-            },
-            required: [
-              "name",
-              "category",
-              "materials",
-              "craftTechnique",
-              "descriptionEnglish",
-              "descriptionHindi",
-              "tags",
-              "suggestedPrice",
-              "minPrice",
-              "maxPrice",
-              "pricingReasoning",
-            ],
+        jsonSchema: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            category: { type: "string" },
+            materials: { type: "string" },
+            color: { type: "string" },
+            craftTechnique: { type: "string" },
+            descriptionEnglish: { type: "string" },
+            descriptionHindi: { type: "string" },
+            tags: { type: "array", items: { type: "string" } },
+            suggestedPrice: { type: "number" },
+            minPrice: { type: "number" },
+            maxPrice: { type: "number" },
+            pricingReasoning: { type: "string" },
+            estimatedLaborHours: { type: "number" },
+            careInstructions: { type: "string" },
+            quantity: { type: "number" },
           },
+          required: [
+            "name",
+            "category",
+            "materials",
+            "craftTechnique",
+            "descriptionEnglish",
+            "descriptionHindi",
+            "tags",
+            "suggestedPrice",
+            "minPrice",
+            "maxPrice",
+            "pricingReasoning",
+          ],
         },
       });
 
-      return res.json(JSON.parse(response.text || "{}"));
+      return res.json(JSON.parse(stripJsonCodeFence(rawJson || "{}")));
     } catch (err: any) {
-      console.error("Analyze product image error:", err);
-      return res.status(500).json({ error: err.message || "Failed to analyze product image" });
+      const mapped = mapGeminiErrorHttp(err, "Failed to analyze product image");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
@@ -1963,35 +2082,31 @@ Output valid JSON matching the schema.`;
         });
       }
 
-      const ai = getGemini();
       const prompt = `You are a fair-trade pricing economist specializing in Indian handicrafts for KalaKriti.
 Product: "${name}", Category: "${category}", Materials: "${materials || "Handmade materials"}", Technique: "${craftTechnique || "Traditional handcraft"}", Description: "${description || ""}". Calculate a transparent INR pricing breakdown.
 ${isHi ? 'Write the "reasoning" explanation in natural Hindi (Devanagari script).' : ""}`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestedPrice: { type: Type.NUMBER },
-              minPrice: { type: Type.NUMBER },
-              maxPrice: { type: Type.NUMBER },
-              reasoning: { type: Type.STRING },
-              materialCostEstimate: { type: Type.NUMBER },
-              artisanLaborWage: { type: Type.NUMBER },
-              packagingAndPlatform: { type: Type.NUMBER },
-            },
-            required: ["suggestedPrice", "minPrice", "maxPrice", "reasoning"],
+      const rawJson = await runGeminiInteraction({
+        input: prompt,
+        jsonSchema: {
+          type: "object",
+          properties: {
+            suggestedPrice: { type: "number" },
+            minPrice: { type: "number" },
+            maxPrice: { type: "number" },
+            reasoning: { type: "string" },
+            materialCostEstimate: { type: "number" },
+            artisanLaborWage: { type: "number" },
+            packagingAndPlatform: { type: "number" },
           },
+          required: ["suggestedPrice", "minPrice", "maxPrice", "reasoning"],
         },
       });
 
-      return res.json(JSON.parse(response.text || "{}"));
+      return res.json(JSON.parse(stripJsonCodeFence(rawJson || "{}")));
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Failed to suggest price" });
+      const mapped = mapGeminiErrorHttp(err, "Failed to suggest price");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
@@ -2001,7 +2116,6 @@ ${isHi ? 'Write the "reasoning" explanation in natural Hindi (Devanagari script)
       const { catalogSummary, analyticsMetrics, language } = req.body;
       const isHi = language === "hi";
       if (!process.env.GEMINI_API_KEY) {
-        // Honest data-grounded heuristic insights if API key is missing
         const m = analyticsMetrics || {};
         const tips: string[] = [];
         if (!m.totalOrders) {
@@ -2047,7 +2161,6 @@ ${isHi ? 'Write the "reasoning" explanation in natural Hindi (Devanagari script)
         return res.json({ insights: tips.slice(0, 3), grounded: true });
       }
 
-      const ai = getGemini();
       const prompt = `You are KalaKriti's artisan business analyst.
 Base your 3 concise, actionable insights STRICTLY on these real artisan metrics — NEVER invent revenue, orders, or percentages not present here:
 ${catalogSummary || JSON.stringify(analyticsMetrics || {})}
@@ -2055,31 +2168,28 @@ ${catalogSummary || JSON.stringify(analyticsMetrics || {})}
 Provide exactly 3 concise actionable business tips (under 25 words each).
 ${isHi ? "Write all 3 insights strictly in natural Hindi (Devanagari script)." : "Write all 3 insights in clear English."}`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              insights: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
+      const rawJson = await runGeminiInteraction({
+        input: prompt,
+        jsonSchema: {
+          type: "object",
+          properties: {
+            insights: {
+              type: "array",
+              items: { type: "string" },
             },
-            required: ["insights"],
           },
+          required: ["insights"],
         },
       });
 
-      return res.json(JSON.parse(response.text || "{}"));
+      return res.json(JSON.parse(stripJsonCodeFence(rawJson || "{}")));
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Failed to get insights" });
+      const mapped = mapGeminiErrorHttp(err, "Failed to get insights");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
-  // Ask KalaKriti AI Chat (gemini-4-hydrogen without temperature)
+  // Ask KalaKriti AI Chat
   app.post("/api/gemini/chat", async (req, res) => {
     try {
       const { message, history, userContext, language } = req.body;
@@ -2096,7 +2206,6 @@ ${isHi ? "Write all 3 insights strictly in natural Hindi (Devanagari script)." :
         });
       }
 
-      const ai = getGemini();
       const systemInstruction = isHi
         ? `You are "KalaKriti AI", a knowledgeable, empathetic assistant for the KalaKriti Indian artisan marketplace platform. Provide warm, helpful, concise guidance primarily in natural Hindi (Devanagari script), unless the user explicitly writes and asks in another language.`
         : `You are "KalaKriti AI", a knowledgeable, empathetic assistant for the KalaKriti Indian artisan marketplace platform. Provide warm, helpful, concise guidance.`;
@@ -2105,21 +2214,19 @@ ${isHi ? "Write all 3 insights strictly in natural Hindi (Devanagari script)." :
 Recent conversation: ${JSON.stringify(history || [])}
 User message: "${message}"`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          systemInstruction,
-        },
+      const replyText = await runGeminiInteraction({
+        input: prompt,
+        systemInstruction,
       });
 
       return res.json({
         reply:
-          response.text ||
+          replyText ||
           (isHi ? "मैं आपकी कलाकृति यात्रा में सहायता के लिए यहाँ हूँ!" : "I am here to help with your KalaKriti journey!"),
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || "Chat failed" });
+      const mapped = mapGeminiErrorHttp(err, "Chat failed");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 
@@ -2170,7 +2277,6 @@ User message: "${message}"`;
         });
       }
 
-      const ai = getGemini();
       const buildPrompt = (strictRetry = false) => `You are an expert multilingual translator specializing in Indian handicrafts, textiles, pottery, and cultural artifacts for KalaKriti.
 First, auto-detect the actual language(s) of the input text below (do not assume it matches the UI hint "${sourceLanguageHint}" if the text is written in another language or script).
 Then translate EVERY sentence and detail completely, accurately, and naturally into ${targetLanguageName} (${targetCode}).
@@ -2186,22 +2292,18 @@ Text to translate:
 Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`;
 
       const runTranslateCall = async (strictRetry: boolean) => {
-        const response = await ai.models.generateContent({
-          model: "gemini-4-hydrogen",
-          contents: buildPrompt(strictRetry),
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                translatedText: { type: Type.STRING },
-                detectedSourceLanguage: { type: Type.STRING },
-              },
-              required: ["translatedText", "detectedSourceLanguage"],
+        const rawJson = await runGeminiInteraction({
+          input: buildPrompt(strictRetry),
+          jsonSchema: {
+            type: "object",
+            properties: {
+              translatedText: { type: "string" },
+              detectedSourceLanguage: { type: "string" },
             },
+            required: ["translatedText", "detectedSourceLanguage"],
           },
         });
-        return JSON.parse(stripJsonCodeFence(response.text || "{}"));
+        return JSON.parse(stripJsonCodeFence(rawJson || "{}"));
       };
 
       let parsed = await runTranslateCall(false);
@@ -2235,11 +2337,9 @@ Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`
         translated: true,
       });
     } catch (err: any) {
-      console.error("Voice translation error:", err);
-      const msg = String(err?.message || "Failed to translate transcript");
-      const status = msg.includes("403") || msg.includes("API_KEY_INVALID") ? 403 : msg.includes("429") ? 429 : 500;
-      return res.status(status).json({
-        error: msg,
+      const mapped = mapGeminiErrorHttp(err, "Failed to translate transcript");
+      return res.status(mapped.status).json({
+        error: mapped.message,
         translated: false,
       });
     }
@@ -2317,9 +2417,9 @@ Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`
         transcribed: true,
       });
     } catch (err: any) {
-      console.error("Audio transcription error:", err);
-      return res.status(500).json({
-        error: err?.message || "Failed to transcribe recorded audio.",
+      const mapped = mapGeminiErrorHttp(err, "Failed to transcribe recorded audio.");
+      return res.status(mapped.status).json({
+        error: mapped.message,
         transcribed: false,
       });
     }
@@ -2386,8 +2486,8 @@ Output valid JSON only with keys "translatedText" and "detectedSourceLanguage".`
         language: canonicalTarget,
       });
     } catch (err: any) {
-      console.error("TTS synthesis error:", err);
-      return res.status(500).json({ error: err?.message || "Failed to generate spoken audio." });
+      const mapped = mapGeminiErrorHttp(err, "Failed to generate spoken audio.");
+      return res.status(mapped.status).json({ error: mapped.message });
     }
   });
 

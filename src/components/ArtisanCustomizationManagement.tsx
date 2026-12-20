@@ -22,6 +22,8 @@ import {
   Hash,
   RefreshCw,
   X,
+  Feather,
+  Type,
 } from 'lucide-react';
 
 interface ArtisanCustomizationManagementProps {
@@ -336,6 +338,36 @@ export const ArtisanCustomizationManagement: React.FC<ArtisanCustomizationManage
                   </span>
                   <p className="font-bold text-[#3E2723]">{req.quantity || 1} {language === 'hi' ? 'इकाई' : 'pcs'}</p>
                 </div>
+
+                {req.materialFinish && (
+                  <div className="p-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-[#8C7355] flex items-center gap-1">
+                      <Feather className="w-3 h-3 text-[#8B5E34]" />{' '}
+                      {language === 'hi' ? 'सामग्री / फ़िनिश' : 'Material / Finish'}
+                    </span>
+                    <p className="font-bold text-[#3E2723] truncate" title={req.materialFinish}>{req.materialFinish}</p>
+                  </div>
+                )}
+
+                {req.personalizationText && (
+                  <div className="p-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-[#8C7355] flex items-center gap-1">
+                      <Type className="w-3 h-3 text-[#8B5E34]" />{' '}
+                      {language === 'hi' ? 'मोनोग्राम / पाठ' : 'Engraving / Text'}
+                    </span>
+                    <p className="font-bold text-[#3E2723] truncate" title={req.personalizationText}>"{req.personalizationText}"</p>
+                  </div>
+                )}
+
+                {req.occasionTimeline && (
+                  <div className="p-3 bg-[#FAF9F7] rounded-xl border border-[#E6D5C3] space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-[#8C7355] flex items-center gap-1">
+                      <Calendar className="w-3 h-3 text-[#8B5E34]" />{' '}
+                      {language === 'hi' ? 'अवसर / समय' : 'Occasion / Timeline'}
+                    </span>
+                    <p className="font-bold text-[#3E2723] truncate" title={req.occasionTimeline}>{req.occasionTimeline}</p>
+                  </div>
+                )}
               </div>
 
               {/* Reference Image, Special Message & Customer Info */}

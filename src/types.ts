@@ -431,6 +431,9 @@ export interface CustomizationRequest {
   printDesign?: string;
   shape?: string;
   size: string;
+  materialFinish?: string;
+  personalizationText?: string;
+  occasionTimeline?: string;
   quantity?: number;
   message: string;
   referenceImage?: string | null;

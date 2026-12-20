@@ -7,6 +7,7 @@ import {
   UserActivityEvent,
   AuthSession,
   VisualSearchResult,
+  CustomizationRequest,
 } from '../types';
 import { ProductCard } from './ProductCard';
 import { useLanguage } from '../context/LanguageContext';
@@ -28,6 +29,10 @@ import {
   RefreshCw,
   ShoppingBag,
   AlertCircle,
+  Palette,
+  Clock,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 
 interface CustomerShopProps {
@@ -45,6 +50,9 @@ interface CustomerShopProps {
   activityEvents?: UserActivityEvent[];
   authSession?: AuthSession | null;
   onTrackSearch?: (query: string) => void;
+  customizations?: CustomizationRequest[];
+  onRequestCustomization?: (product: Product) => void;
+  onViewCustomizationOrders?: () => void;
 }
 
 const compressVisualQueryImage = (file: File): Promise<string> =>
@@ -93,13 +101,17 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
   activityEvents = [],
   authSession,
   onTrackSearch,
+  customizations = [],
+  onRequestCustomization,
+  onViewCustomizationOrders,
 }) => {
   const { language, t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-low' | 'price-high' | 'newest'>('featured');
   const [isListening, setIsListening] = useState(false);
   const [voiceStatusText, setVoiceStatusText] = useState('');
-  const [shopSection, setShopSection] = useState<'catalog' | 'wishlist'>('catalog');
+  const [shopSection, setShopSection] = useState<'catalog' | 'wishlist' | 'customizations'>('catalog');
+  const [customPickerSearch, setCustomPickerSearch] = useState('');
 
   // Visual Search State
   const visualFileInputRef = useRef<HTMLInputElement>(null);
@@ -319,6 +331,28 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
     () => (products || []).filter((p) => wishlistSet.has(p.id)),
     [products, wishlistSet]
   );
+
+  const customerCustomizations = useMemo(
+    () =>
+      (customizations || []).filter((c) =>
+        authSession?.userId ? c.customerId === authSession.userId : true
+      ),
+    [customizations, authSession?.userId]
+  );
+
+  const customizableProducts = useMemo(() => {
+    const q = customPickerSearch.trim().toLowerCase();
+    return (products || []).filter((p) => {
+      if (!p || p.status !== 'published') return false;
+      if (!q) return true;
+      return (
+        (p.name && p.name.toLowerCase().includes(q)) ||
+        (p.category && p.category.toLowerCase().includes(q)) ||
+        (p.artisanName && p.artisanName.toLowerCase().includes(q)) ||
+        (p.materials && p.materials.toLowerCase().includes(q))
+      );
+    });
+  }, [products, customPickerSearch]);
 
   const visualMatches = useMemo(() => {
     if (!visualResult?.matches) return [];
@@ -613,6 +647,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                       onToggleWishlist={onToggleWishlist ? handleToggleHeart : undefined}
                       ratingSummary={ratingMap[product.id]}
                       similarityBadge={{ score, reason }}
+                      onCustomize={onRequestCustomization ? (_e, p) => onRequestCustomization(p) : undefined}
                     />
                   ))}
                 </div>
@@ -635,9 +670,9 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
         )}
       </div>
 
-      {/* Marketplace Catalog vs My Wishlist Switcher */}
+      {/* Marketplace Catalog vs My Wishlist vs Custom Craft Studio Switcher */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-2 bg-white border border-[#E6D5C3] p-1 rounded-2xl shadow-2xs">
+        <div className="flex items-center gap-2 bg-white border border-[#E6D5C3] p-1 rounded-2xl shadow-2xs flex-wrap">
           <button
             type="button"
             onClick={() => setShopSection('catalog')}
@@ -663,11 +698,261 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
               ? `मेरी विशलिस्ट (${wishlistedProducts.length})`
               : `My Wishlist (${wishlistedProducts.length})`}
           </button>
+          {onRequestCustomization && (
+            <button
+              type="button"
+              onClick={() => setShopSection('customizations')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                shopSection === 'customizations'
+                  ? 'bg-[#8B5E34] text-white shadow-2xs'
+                  : 'text-[#6D5843] hover:text-[#3E2723]'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              {language === 'hi'
+                ? `कस्टम शिल्प (${customerCustomizations.length})`
+                : `Custom Craft Studio (${customerCustomizations.length})`}
+            </button>
+          )}
         </div>
+
+        {onRequestCustomization && shopSection !== 'customizations' && (
+          <button
+            type="button"
+            onClick={() => setShopSection('customizations')}
+            className="text-xs font-bold text-[#8B5E34] bg-[#FAF6F0] hover:bg-[#F5F1EE] border border-[#E6D5C3] px-3.5 py-2 rounded-2xl flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {language === 'hi'
+              ? 'रंग, आकार या नाम बदलवाएं? कस्टम अनुरोध करें'
+              : 'Want custom color, shape or engraving? Request Artisan →'}
+          </button>
+        )}
       </div>
 
-      {/* WISHLIST SECTION */}
-      {shopSection === 'wishlist' ? (
+      {/* CUSTOM CRAFT STUDIO SECTION */}
+      {shopSection === 'customizations' ? (
+        <div className="space-y-6">
+          {/* Studio Header Card */}
+          <div className="p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="text-[11px] uppercase tracking-wider font-bold text-[#8B5E34] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {language === 'hi' ? 'मास्टर कारीगरों से सीधे कस्टमाइज़ करवाएं' : 'Bespoke Craft Customization Studio'}
+                </span>
+                <h2 className="text-xl font-bold font-serif text-[#3E2723]">
+                  {language === 'hi'
+                    ? 'अपनी पसंद का शिल्प चुनें — रंग, आकार, सामग्री, नाप व मोनोग्राम बदलें'
+                    : 'Customize Any Craft — Color, Shape, Pattern, Material, Engraving & More'}
+                </h2>
+                <p className="text-xs text-[#8C7355] max-w-2xl">
+                  {language === 'hi'
+                    ? 'कोई उत्पाद पसंद आया लेकिन अलग रंग, गोल/आयताकार आकार, खास नाप, सामग्री या नाम उत्कीर्णन चाहिए? नीचे किसी भी उत्पाद पर क्लिक कर सीधे कारीगर को कस्टमाइज़ेशन अनुरोध भेजें।'
+                    : 'Love a handmade piece but want it in a different color palette, round/square shape, custom dimensions, preferred fabric/material, or with a personalized monogram? Pick any craft below to message the artisan directly.'}
+                </p>
+              </div>
+              {onViewCustomizationOrders && (
+                <button
+                  type="button"
+                  onClick={onViewCustomizationOrders}
+                  className="px-4 py-2 text-xs font-bold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  {language === 'hi' ? 'मेरे सभी कस्टम अनुरोध देखें' : 'Track Requests in My Orders'}{' '}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Search picker */}
+            <div className="relative max-w-md">
+              <Search className="absolute left-3.5 top-3 w-4 h-4 text-[#8C7355]" />
+              <input
+                type="text"
+                value={customPickerSearch}
+                onChange={(e) => setCustomPickerSearch(e.target.value)}
+                placeholder={
+                  language === 'hi'
+                    ? 'कस्टमाइज़ करने के लिए उत्पाद, शिल्प या कारीगर खोजें...'
+                    : 'Search product, craft or artisan to customize...'
+                }
+                className="w-full pl-10 pr-4 py-2.5 bg-[#FAF9F7] border border-[#E6D5C3] rounded-xl text-xs text-[#3E2723] placeholder:text-[#A68B6D] focus:outline-hidden focus:ring-2 focus:ring-[#8B5E34]"
+              />
+            </div>
+
+            {/* Product Picker Grid */}
+            {customizableProducts.length === 0 ? (
+              <div className="p-8 text-center bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs text-[#8C7355]">
+                {language === 'hi'
+                  ? 'कस्टमाइज़ करने के लिए कोई मिलान उत्पाद नहीं मिला।'
+                  : 'No matching products available to customize.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
+                {customizableProducts.map((product) => (
+                  <div
+                    key={`cust-pick-${product.id}`}
+                    className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl flex flex-col justify-between gap-3 hover:border-[#8B5E34]/50 transition-all"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div
+                        onClick={() => onSelectProduct(product)}
+                        className="w-16 h-16 rounded-xl bg-white border border-[#E6D5C3] flex items-center justify-center shrink-0 overflow-hidden cursor-pointer"
+                      >
+                        {product.imageEnhanced ? (
+                          <img src={product.imageEnhanced} alt={product.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-2xl">{product.emoji}</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4
+                          onClick={() => onSelectProduct(product)}
+                          className="text-xs font-bold text-[#3E2723] line-clamp-2 cursor-pointer hover:text-[#8B5E34]"
+                        >
+                          {product.name}
+                        </h4>
+                        <p className="text-[11px] text-[#8C7355] truncate mt-0.5">
+                          {product.artisanName || (language === 'hi' ? 'मास्टर कारीगर' : 'Master Artisan')} ·{' '}
+                          {(product.artisanLocation || '').split(',')[0] || (language === 'hi' ? 'भारत' : 'India')}
+                        </p>
+                        <p className="text-xs font-bold font-serif text-[#8B5E34] mt-1">
+                          ₹{(Number(product.price) || 0).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      {onRequestCustomization && (
+                        <button
+                          type="button"
+                          onClick={() => onRequestCustomization(product)}
+                          className="flex-1 py-2 px-3 bg-[#8B5E34] hover:bg-[#734B26] text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {language === 'hi' ? 'कस्टमाइज़ करें' : 'Customize Color, Shape & More'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(product)}
+                        className="px-3 py-2 bg-white hover:bg-[#F5F1EE] border border-[#E6D5C3] text-[#3E2723] text-[11px] font-semibold rounded-xl transition-colors cursor-pointer"
+                      >
+                        {language === 'hi' ? 'विवरण' : 'Details'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Customer's Sent Customization Requests Summary */}
+          <div className="p-6 bg-white border border-[#E6D5C3] rounded-3xl shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E6D5C3] pb-3">
+              <div>
+                <h3 className="text-base font-bold font-serif text-[#3E2723]">
+                  {t.myCustomizationsTitle} ({customerCustomizations.length})
+                </h3>
+                <p className="text-xs text-[#8C7355]">{t.myCustomizationsSub}</p>
+              </div>
+            </div>
+
+            {customerCustomizations.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#8C7355] bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl">
+                {language === 'hi'
+                  ? 'अभी तक कोई कस्टमाइज़ेशन अनुरोध नहीं भेजा गया है। ऊपर से कोई भी उत्पाद चुनकर कारीगर को अनुरोध भेजें।'
+                  : 'You have not sent any customization requests yet. Pick any product above to personalize colors, shape, size, or engraving.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {customerCustomizations.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-4 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const found = (products || []).find((p) => p.id === req.productId);
+                            if (found) onSelectProduct(found);
+                          }}
+                          className="font-bold text-[#3E2723] hover:text-[#8B5E34] text-left truncate block"
+                        >
+                          {req.productName}
+                        </button>
+                        <span className="text-[11px] text-[#8C7355]">
+                          {req.artisanName} · {new Date(req.createdAt).toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN')}
+                        </span>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          req.status === 'Accepted'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : req.status === 'Declined'
+                            ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                            : req.status === 'Changes Requested'
+                            ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {req.status === 'Accepted' && <CheckCircle2 className="w-3 h-3" />}
+                        {req.status === 'Declined' && <XCircle className="w-3 h-3" />}
+                        {req.status === 'Changes Requested' && <RefreshCw className="w-3 h-3" />}
+                        {req.status === 'Pending' && <Clock className="w-3 h-3" />}
+                        {req.status === 'Accepted'
+                          ? t.customizationStatusAccepted
+                          : req.status === 'Declined'
+                          ? t.customizationStatusDeclined
+                          : req.status === 'Changes Requested'
+                          ? t.customizationStatusChangesRequested
+                          : t.customizationStatusPending}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="px-2 py-0.5 bg-white border border-[#E6D5C3] rounded-md text-[#3E2723]">
+                        🎨 {req.color}
+                      </span>
+                      {req.shape && (
+                        <span className="px-2 py-0.5 bg-white border border-[#E6D5C3] rounded-md text-[#3E2723]">
+                          🔷 {req.shape}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 bg-white border border-[#E6D5C3] rounded-md text-[#3E2723]">
+                        📏 {req.size}
+                      </span>
+                      {req.materialFinish && (
+                        <span className="px-2 py-0.5 bg-white border border-[#E6D5C3] rounded-md text-[#3E2723]">
+                          🧵 {req.materialFinish}
+                        </span>
+                      )}
+                      {req.personalizationText && (
+                        <span className="px-2 py-0.5 bg-white border border-[#E6D5C3] rounded-md text-[#3E2723]">
+                          ✒️ "{req.personalizationText}"
+                        </span>
+                      )}
+                    </div>
+
+                    {req.artisanResponse && (
+                      <div className="p-2.5 bg-white border border-[#E6D5C3] rounded-xl text-[11px] text-[#3E2723]">
+                        <span className="font-bold text-[#8B5E34] block">
+                          {language === 'hi' ? 'कारीगर का उत्तर:' : 'Artisan Response:'}
+                          {req.estimatedPrice ? ` ₹${req.estimatedPrice.toLocaleString('en-IN')}` : ''}
+                          {req.estimatedDays ? ` · ~${req.estimatedDays} ${language === 'hi' ? 'दिन' : 'days'}` : ''}
+                        </span>
+                        <span className="italic">"{req.artisanResponse}"</span>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : shopSection === 'wishlist' ? (
         <div className="space-y-4">
           {wishlistedProducts.length === 0 ? (
             <div className="p-14 text-center bg-white border border-[#E6D5C3] rounded-3xl space-y-3 shadow-xs">
@@ -726,13 +1011,13 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                       )}
                     </div>
                     <p className="text-[11px] text-[#8C7355]">
-                      {language === 'hi' ? 'निर्माता:' : 'By'} {product.artisanName} ·{' '}
-                      {product.artisanLocation.split(',')[0]}
+                      {language === 'hi' ? 'निर्माता:' : 'By'} {product.artisanName || (language === 'hi' ? 'मास्टर कारीगर' : 'Master Artisan')} ·{' '}
+                      {(product.artisanLocation || '').split(',')[0] || (language === 'hi' ? 'भारत' : 'India')}
                     </p>
                     <p className="text-sm font-bold font-serif text-[#8B5E34]">
-                      ₹{product.price.toLocaleString('en-IN')}
+                      ₹{(Number(product.price) || 0).toLocaleString('en-IN')}
                     </p>
-                    <div className="pt-1 flex items-center gap-2">
+                    <div className="pt-1 flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={(e) => onAddToCart(e, product)}
@@ -745,6 +1030,16 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                             : `${cartQtyMap[product.id]} in Cart`
                           : t.addToCart}
                       </button>
+                      {onRequestCustomization && (
+                        <button
+                          type="button"
+                          onClick={() => onRequestCustomization(product)}
+                          className="px-3 py-1.5 bg-[#FAF9F7] hover:bg-[#F5F1EE] text-[#8B5E34] border border-[#E6D5C3] text-[11px] font-bold rounded-xl flex items-center gap-1 cursor-pointer"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          {language === 'hi' ? 'कस्टमाइज़' : 'Customize'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -816,6 +1111,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                           isWishlisted={wishlistSet.has(product.id)}
                           onToggleWishlist={onToggleWishlist ? handleToggleHeart : undefined}
                           ratingSummary={ratingMap[product.id]}
+                          onCustomize={onRequestCustomization ? (_e, p) => onRequestCustomization(p) : undefined}
                         />
                       ))}
                     </div>
@@ -900,6 +1196,7 @@ export const CustomerShop: React.FC<CustomerShopProps> = ({
                       isWishlisted={wishlistSet.has(product.id)}
                       onToggleWishlist={onToggleWishlist ? handleToggleHeart : undefined}
                       ratingSummary={ratingMap[product.id]}
+                      onCustomize={onRequestCustomization ? (_e, p) => onRequestCustomization(p) : undefined}
                     />
                   ))}
                 </div>

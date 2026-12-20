@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Order, OrderStatus, ArtisanProfile, Product, AiFulfillmentMeta } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -111,18 +111,37 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
     [orders, profile.id, profile.name, products]
   );
 
+  const activeToScore = useMemo(
+    () =>
+      relevantOrders
+        .filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled')
+        .slice(0, 15),
+    [relevantOrders]
+  );
+
+  const activeOrdersSig = useMemo(
+    () =>
+      activeToScore
+        .map((o) => `${o.id}:${o.status}:${o.updatedAt || o.createdAt}`)
+        .sort()
+        .join('|'),
+    [activeToScore]
+  );
+
+  const lastFetchedOrderSigRef = useRef<string>('');
+
   // Fetch AI Fulfillment Intelligence (Prep Time, Delay Risk, Priority)
   useEffect(() => {
-    const activeToScore = relevantOrders.filter(
-      (o) => o.status !== 'Delivered' && o.status !== 'Cancelled'
-    );
-    if (activeToScore.length === 0) return;
+    if (!activeOrdersSig) return;
+    const requestSig = `${language}:${activeOrdersSig}`;
+    if (lastFetchedOrderSigRef.current === requestSig) return;
+    lastFetchedOrderSigRef.current = requestSig;
 
     let cancelled = false;
     fetch('/api/gemini/order-intelligence', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orders: activeToScore.slice(0, 15), language }),
+      body: JSON.stringify({ orders: activeToScore, language }),
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -130,12 +149,16 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
           setAiMetaMap((prev) => ({ ...prev, ...data.estimates }));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) {
+          lastFetchedOrderSigRef.current = '';
+        }
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [relevantOrders]);
+  }, [activeOrdersSig, activeToScore, language]);
 
   const pendingProductionOrdersCount = useMemo(
     () =>

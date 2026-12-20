@@ -15,6 +15,7 @@ interface ProductCardProps {
   onToggleWishlist?: (e: React.MouseEvent, product: Product) => void;
   ratingSummary?: { avg: number; count: number };
   similarityBadge?: { score: number; reason?: string };
+  onCustomize?: (e: React.MouseEvent, product: Product) => void;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
@@ -28,6 +29,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onToggleWishlist,
   ratingSummary,
   similarityBadge,
+  onCustomize,
 }) => {
   const { language, t } = useLanguage();
 
@@ -203,6 +205,27 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </button>
           )}
         </div>
+
+        {onCustomize && !showStatus && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCustomize(e, product);
+            }}
+            className="w-full py-1.5 px-2.5 rounded-xl text-[11px] font-bold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#8B5E34] hover:text-white border border-[#E6D5C3] hover:border-[#8B5E34] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            title={
+              language === 'hi'
+                ? 'रंग, आकार, डिज़ाइन या नाम कस्टमाइज़ करने का अनुरोध करें'
+                : 'Customize color, shape, size, pattern or engraving'
+            }
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>
+              {language === 'hi' ? 'कस्टमाइज़ करें (रंग, आकार व अधिक)' : 'Customize Color, Shape & More'}
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );
