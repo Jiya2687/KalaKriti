@@ -139,6 +139,7 @@ export type OrderStatus =
   | 'Out for Delivery'
   | 'Delivered'
   | 'Cancelled'
+  | 'Rejected by Artisan'
   | 'Return Requested'
   | 'Return In Transit'
   | 'Returned & Refunded'
@@ -317,6 +318,10 @@ export interface Order {
   aiAvailabilityNote?: string;
   buyerId?: string;
   customerId?: string;
+  isB2B?: boolean;
+  b2bCompanyName?: string;
+  b2bRequirementNote?: string;
+  artisanRejectionReason?: string;
   cancellationDetails?: OrderReturnExchangeDetails;
   returnDetails?: OrderReturnExchangeDetails;
   exchangeDetails?: OrderReturnExchangeDetails;

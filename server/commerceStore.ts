@@ -98,6 +98,10 @@ export interface ServerOrderRecord {
   expectedPrepHours?: number;
   expectedPrepText?: string;
   aiAvailabilityNote?: string;
+  isB2B?: boolean;
+  b2bCompanyName?: string;
+  b2bRequirementNote?: string;
+  artisanRejectionReason?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -220,10 +224,10 @@ export const VALID_ORDER_TRANSITIONS: Record<string, string[]> = {
   ],
   Confirmed: ["Payment Pending", "Preparing", "Ready for Dispatch", "Shipped", "Packed & Dispatched", "Cancelled"],
   "Production Confirmed": ["Payment Pending", "Preparing", "Ready for Dispatch", "Shipped", "Packed & Dispatched", "Cancelled"],
-  "Artisan Confirmation Required": ["Production Confirmed", "Confirmed", "Preparing", "Availability Issue", "Cancelled"],
-  "Availability Issue": ["Confirmed", "Production Confirmed", "Artisan Confirmation Required", "Cancelled"],
-  "Payment Pending": ["Confirmed", "Production Confirmed", "Preparing", "Artisan Confirmation Required", "Cancelled"],
-  "Order Placed": ["Confirmed", "Accepted by Artisan", "Preparing", "Ready for Dispatch", "Shipped", "Packed & Dispatched", "Cancelled"],
+  "Artisan Confirmation Required": ["Production Confirmed", "Confirmed", "Accepted by Artisan", "Preparing", "Availability Issue", "Rejected by Artisan", "Cancelled"],
+  "Availability Issue": ["Confirmed", "Production Confirmed", "Artisan Confirmation Required", "Rejected by Artisan", "Cancelled"],
+  "Payment Pending": ["Confirmed", "Production Confirmed", "Preparing", "Artisan Confirmation Required", "Rejected by Artisan", "Cancelled"],
+  "Order Placed": ["Confirmed", "Accepted by Artisan", "Preparing", "Ready for Dispatch", "Shipped", "Packed & Dispatched", "Rejected by Artisan", "Cancelled"],
   "Accepted by Artisan": ["Preparing", "Ready for Dispatch", "Shipped", "Packed & Dispatched", "Cancelled"],
   Preparing: ["Ready for Dispatch", "Shipped", "Packed & Dispatched", "Cancelled"],
   "Ready for Dispatch": ["Shipped", "Packed & Dispatched", "Out for Delivery", "Cancelled"],
@@ -237,6 +241,7 @@ export const VALID_ORDER_TRANSITIONS: Record<string, string[]> = {
   "Exchange Requested": ["Exchange In Progress", "Exchanged"],
   "Exchange In Progress": ["Exchanged"],
   Cancelled: [],
+  "Rejected by Artisan": [],
   "Returned & Refunded": [],
   Exchanged: [],
 };

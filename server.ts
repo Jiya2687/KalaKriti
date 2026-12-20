@@ -829,6 +829,220 @@ Checks: ${JSON.stringify(
   });
 
   // ============================================================================
+  // B2B WHOLESALE ORDER PLACEMENT (Requires Explicit Artisan Accept / Reject)
+  // ============================================================================
+  app.post("/api/orders/b2b", (req, res) => {
+    try {
+      const {
+        idempotencyKey,
+        customerId,
+        productId,
+        quantity,
+        buyerName,
+        companyName,
+        phone,
+        email,
+        requirementNote,
+        shippingDetails,
+        productFallback,
+      } = req.body;
+
+      const qty = Math.floor(Number(quantity) || 0);
+      if (!productId || qty <= 0) {
+        return res.status(400).json({ error: "Valid product and bulk quantity are required" });
+      }
+      if (!buyerName?.trim() || !companyName?.trim() || !phone?.trim()) {
+        return res.status(400).json({ error: "Buyer name, company name, and phone number are required" });
+      }
+
+      if (idempotencyKey && idempotencyStore.has(idempotencyKey)) {
+        const existingId = idempotencyStore.get(idempotencyKey)!;
+        if (orderStore.has(existingId)) {
+          return res.json({
+            deduplicated: true,
+            order: orderStore.get(existingId),
+            catalogSnapshot: buildCatalogSnapshot(),
+          });
+        }
+      }
+
+      let catalogItem = catalogStore.get(String(productId));
+      if (!catalogItem && productFallback && productFallback.id) {
+        const pricePaise = Math.max(100, Math.round((Number(productFallback.price) || 500) * 100));
+        const fallbackRecord: CatalogItemRecord = {
+          id: String(productFallback.id),
+          productCode: productFallback.productCode || createUniqueProductCode(),
+          name: String(productFallback.name || "Handcrafted Item"),
+          category: String(productFallback.category || "Home Decor"),
+          pricePaise,
+          quantity: Math.max(0, Math.floor(Number(productFallback.quantity) || 1)),
+          reservedQuantity: 0,
+          madeToOrder: true,
+          estimatedPrepHours: Math.max(24, Math.floor(Number(productFallback.estimatedPrepHours) || 72)),
+          allowAutoAccept: false,
+          status: "published",
+          artisanId: String(productFallback.artisanId || "artisan_1"),
+          artisanName: String(productFallback.artisanName || "Master Artisan"),
+          emoji: productFallback.emoji || "🏺",
+          image: productFallback.imageEnhanced || productFallback.imageOriginal || null,
+        };
+        catalogStore.set(fallbackRecord.id, fallbackRecord);
+        catalogItem = fallbackRecord;
+      }
+
+      if (!catalogItem) {
+        return res.status(404).json({ error: "Selected product was not found in catalog" });
+      }
+
+      const unitPrice = Math.max(1, Math.round(catalogItem.pricePaise / 100));
+      const subtotalPaise = catalogItem.pricePaise * qty;
+      const shippingFeePaise = 0; // Bulk B2B wholesale freight included / coordinated with artisan
+      const totalPaise = subtotalPaise + shippingFeePaise;
+
+      const now = Date.now();
+      const orderId = `order_b2b_${now}_${crypto.randomBytes(3).toString("hex")}`;
+      const orderCode = createUniqueOrderCode();
+      const trackingId = `KKTRK${orderCode.replace(/\D/g, "").slice(-6)}`;
+      const paymentId = `pay_b2b_${now}_${crypto.randomBytes(3).toString("hex")}`;
+      const liveCourier = isLiveCourierConfigured();
+
+      const timeStr = new Date(now).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+      const resolvedShipping = {
+        fullName: `${buyerName.trim()} (${companyName.trim()})`,
+        phone: phone.trim(),
+        email: email?.trim() || "",
+        addressLine1: shippingDetails?.addressLine1?.trim() || `${companyName.trim()} Corporate Receiving`,
+        addressLine2: shippingDetails?.addressLine2?.trim() || "",
+        city: shippingDetails?.city?.trim() || "Mumbai",
+        state: shippingDetails?.state?.trim() || "Maharashtra",
+        pincode: shippingDetails?.pincode?.trim() || "400001",
+        landmark: shippingDetails?.landmark?.trim() || "",
+        deliveryNotes: requirementNote?.trim()
+          ? `B2B Order (${companyName.trim()}): ${requirementNote.trim()}`
+          : `B2B Wholesale Order for ${companyName.trim()}`,
+      };
+
+      const expectedPrepHours = Math.max(72, Math.min(24 * 21, qty * 2));
+      const expectedPrepText = `${Math.ceil(expectedPrepHours / 24)} days bulk crafting & QA`;
+      const deliveryDays = Math.ceil(expectedPrepHours / 24) + 4;
+
+      const orderRecord: ServerOrderRecord = {
+        id: orderId,
+        orderCode,
+        trackingId,
+        idempotencyKey: idempotencyKey || orderId,
+        customerId: String(customerId || `b2b_${now}`),
+        items: [
+          {
+            productId: catalogItem.id,
+            productCode: catalogItem.productCode,
+            name: catalogItem.name,
+            price: unitPrice,
+            unitPricePaise: catalogItem.pricePaise,
+            lineTotalPaise: subtotalPaise,
+            qty,
+            emoji: catalogItem.emoji || "🏺",
+            image: catalogItem.image || null,
+            category: catalogItem.category,
+            artisanId: catalogItem.artisanId,
+            artisanName: catalogItem.artisanName,
+            madeToOrder: true,
+          },
+        ],
+        subtotal: Math.round(subtotalPaise / 100),
+        shippingFee: 0,
+        totalAmount: Math.round(totalPaise / 100),
+        subtotalPaise,
+        shippingFeePaise,
+        totalPaise,
+        shippingDetails: resolvedShipping,
+        paymentMethod: "B2B Wholesale Invoice",
+        paymentStatus: "Pending (On Delivery)",
+        paymentId,
+        status: "Artisan Confirmation Required",
+        availabilityStatus: "verified_made_to_order",
+        autoAccepted: false,
+        reservationStatus: "NONE",
+        courierPartner: liveCourier
+          ? "BlueDart Live API"
+          : "Manual Artisan Dispatch (Live Courier API Not Enabled)",
+        liveCourierEnabled: liveCourier,
+        estimatedDelivery: new Date(now + deliveryDays * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }),
+        expectedPrepHours,
+        expectedPrepText,
+        isB2B: true,
+        b2bCompanyName: companyName.trim(),
+        b2bRequirementNote: requirementNote?.trim() || "",
+        trackingTimeline: [
+          {
+            date: timeStr,
+            location: `${resolvedShipping.city} B2B Desk`,
+            title: "B2B Wholesale Order Placed — Awaiting Artisan Acceptance",
+            description: `${companyName.trim()} placed a bulk order for ${qty} × ${catalogItem.name}. Sent to ${catalogItem.artisanName} to accept or reject.`,
+            completed: true,
+            current: true,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      assignAutoCourierDetails(orderRecord);
+      orderRecord.aiFulfillmentMeta = {
+        ...computeAiFulfillmentHeuristic(orderRecord),
+        estimatedPrepHours: expectedPrepHours,
+        estimatedPrepText: expectedPrepText,
+        priority: "High",
+        priorityScore: 80,
+      };
+
+      orderStore.set(orderId, orderRecord);
+      orderCodeToId.set(orderCode, orderId);
+      if (idempotencyKey) idempotencyStore.set(idempotencyKey, orderId);
+      paymentStore.set(paymentId, {
+        id: paymentId,
+        orderId,
+        orderCode,
+        idempotencyKey: idempotencyKey || orderId,
+        gateway: "cod",
+        gatewaySignatureVerified: false,
+        amountPaise: totalPaise,
+        currency: "INR",
+        status: "Pending (On Delivery)",
+        customerName: resolvedShipping.fullName,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      recordAudit(
+        orderRecord.customerId,
+        "B2B_ORDER_PLACED",
+        { orderCode, companyName: orderRecord.b2bCompanyName, qty, productId: catalogItem.id },
+        orderId,
+        paymentId
+      );
+
+      return res.json({
+        deduplicated: false,
+        order: orderRecord,
+        catalogSnapshot: buildCatalogSnapshot(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "Failed to place B2B order" });
+    }
+  });
+
+  // ============================================================================
   // CUSTOMER ORDER MODIFICATION FOR AVAILABILITY ISSUES (Swap alternative / Adjust Qty)
   // ============================================================================
   app.post("/api/orders/:orderId/modify", (req, res) => {
@@ -1469,8 +1683,10 @@ Checks: ${JSON.stringify(
     }
 
     const nextStatus = status || order.status;
-    // If transitioning from Artisan Confirmation Required -> Confirmed / Production Confirmed / Preparing, ensure stock reserved
+    // If transitioning retail order from Artisan Confirmation Required -> Confirmed / Production Confirmed / Preparing, ensure stock reserved
+    // B2B bulk orders are batch-crafted upon artisan acceptance and are not blocked by retail shelf counts
     if (
+      !order.isB2B &&
       ["Confirmed", "Production Confirmed", "Preparing"].includes(nextStatus) &&
       order.reservationStatus !== "RESERVED" &&
       order.reservationStatus !== "FULFILLED"
@@ -1485,14 +1701,21 @@ Checks: ${JSON.stringify(
       order.reservationStatus = "RESERVED";
     }
 
-    // Release reserved stock if moved to Availability Issue or Cancelled
+    // Release reserved stock if moved to Availability Issue, Rejected by Artisan, or Cancelled
     if (
-      ["Availability Issue", "Cancelled"].includes(nextStatus) &&
+      ["Availability Issue", "Rejected by Artisan", "Cancelled"].includes(nextStatus) &&
       order.reservationStatus === "RESERVED"
     ) {
       releaseOrderInventoryAtomic(order.id, `Order transitioned to ${nextStatus}`);
       order.reservationStatus = "RELEASED";
       order.reservationExpiresAt = undefined;
+    }
+
+    if (nextStatus === "Rejected by Artisan") {
+      order.artisanRejectionReason = note || "Order declined by artisan workshop.";
+      if (order.paymentStatus === "Initiated" || order.paymentStatus === "Pending (On Delivery)") {
+        order.paymentStatus = "Cancelled";
+      }
     }
 
     // Finalize reserved stock into physical deduction on Shipped / Packed & Dispatched / Delivered

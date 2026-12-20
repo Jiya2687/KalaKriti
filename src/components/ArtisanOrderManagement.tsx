@@ -28,6 +28,8 @@ import {
   Sparkles,
   Info,
   ArrowUpDown,
+  Building2,
+  XCircle,
 } from 'lucide-react';
 
 interface ArtisanOrderManagementProps {
@@ -57,6 +59,8 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
   const [trackingNumber, setTrackingNumber] = useState('');
   const [dispatchNote, setDispatchNote] = useState('');
   const [capacityInput, setCapacityInput] = useState<number>(profile.productionCapacity ?? 5);
+  const [rejectingOrderId, setRejectingOrderId] = useState<string | null>(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState<string>('');
 
   const autoAcceptEnabled = profile.autoAcceptOrders !== false;
   const ordersPaused = Boolean(profile.ordersPaused);
@@ -114,7 +118,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
   const activeToScore = useMemo(
     () =>
       relevantOrders
-        .filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled')
+        .filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled' && o.status !== 'Rejected by Artisan')
         .slice(0, 15),
     [relevantOrders]
   );
@@ -199,12 +203,20 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
           o.status === 'Exchanged'
         );
       }
-      if (filterStatus === 'Cancelled') return o.status === 'Cancelled';
+      if (filterStatus === 'B2B Orders') {
+        return Boolean(o.isB2B);
+      }
+      if (filterStatus === 'Cancelled') {
+        return o.status === 'Cancelled' || o.status === 'Rejected by Artisan';
+      }
       return true;
     });
 
     if (!sortByPriority) return base;
     return [...base].sort((a, b) => {
+      const aNeedsConfirm = a.status === 'Artisan Confirmation Required' ? 1 : 0;
+      const bNeedsConfirm = b.status === 'Artisan Confirmation Required' ? 1 : 0;
+      if (bNeedsConfirm !== aNeedsConfirm) return bNeedsConfirm - aNeedsConfirm;
       const scoreA = (aiMetaMap[a.id] || a.aiFulfillmentMeta)?.priorityScore || 0;
       const scoreB = (aiMetaMap[b.id] || b.aiFulfillmentMeta)?.priorityScore || 0;
       if (scoreB !== scoreA) return scoreB - scoreA;
@@ -283,6 +295,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-xs font-semibold">
             {[
               { key: 'All', hi: 'सभी' },
+              { key: 'B2B Orders', hi: 'B2B थोक ऑर्डर' },
               { key: 'Needs Confirmation', hi: 'पुष्टि लंबित' },
               { key: 'Auto-Accepted', hi: 'स्वतः स्वीकृत' },
               { key: 'Preparing', hi: 'तैयारी जारी' },
@@ -290,7 +303,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
               { key: 'Dispatched', hi: 'रवाना' },
               { key: 'Delivered', hi: 'डिलीवर' },
               { key: 'Returns/Exchanges', hi: 'वापसी/एक्सचेंज' },
-              { key: 'Cancelled', hi: 'रद्द' },
+              { key: 'Cancelled', hi: 'रद्द / अस्वीकृत' },
             ].map((item) => (
               <button
                 key={item.key}
@@ -438,7 +451,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                           {language === 'hi' ? 'ऑर्डर' : 'Order'} {order.orderCode || `#${order.trackingId}`}
                         </span>
                         <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                          order.status === 'Cancelled' || order.status === 'Availability Issue'
+                          order.status === 'Cancelled' || order.status === 'Availability Issue' || order.status === 'Rejected by Artisan'
                             ? 'bg-red-100 text-red-800 border border-red-200'
                             : order.status === 'Artisan Confirmation Required' || order.status === 'Return Requested' || order.status === 'Return In Transit' || order.status === 'Returned & Refunded'
                             ? 'bg-amber-100 text-amber-800 border border-amber-200'
@@ -452,6 +465,13 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         }`}>
                           {translateOrderStatus(order.status, language)}
                         </span>
+                        {order.isB2B && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#244238] text-white border border-[#244238] flex items-center gap-1">
+                            <Building2 className="w-3 h-3" />
+                            {language === 'hi' ? 'B2B थोक ऑर्डर' : 'B2B Wholesale'}
+                            {order.b2bCompanyName ? ` · ${order.b2bCompanyName}` : ''}
+                          </span>
+                        )}
                         {order.autoAccepted && (
                           <span
                             title={
@@ -468,7 +488,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                             <Sparkles className="w-3 h-3" /> {language === 'hi' ? 'AI स्वतः स्वीकृत' : 'AI Auto-Accepted'}
                           </span>
                         )}
-                        {aiMeta && order.status !== 'Delivered' && order.status !== 'Cancelled' && order.status !== 'Availability Issue' && (
+                        {aiMeta && order.status !== 'Delivered' && order.status !== 'Cancelled' && order.status !== 'Rejected by Artisan' && order.status !== 'Availability Issue' && (
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${
                               aiMeta.priority === 'Urgent'
@@ -519,7 +539,7 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                 </div>
 
                 {/* AI Preparation & Delay Risk Strip */}
-                {aiMeta && order.status !== 'Delivered' && order.status !== 'Cancelled' && (
+                {aiMeta && order.status !== 'Delivered' && order.status !== 'Cancelled' && order.status !== 'Rejected by Artisan' && (
                   <div className="p-3 bg-[#FAF6F0] border border-[#E6D5C3] rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 text-[#3E2723]">
                       <Sparkles className="w-4 h-4 text-[#8B5E34] shrink-0" />
@@ -565,6 +585,54 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
                         </>
                       )}
                     </span>
+                  </div>
+                )}
+
+                {/* B2B Wholesale Requirement Banner */}
+                {order.isB2B && (
+                  <div className="p-4 bg-[#FAF6F0] border border-[#8B5E34]/30 rounded-2xl space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#3E2723] flex items-center gap-1.5">
+                        <Building2 className="w-4 h-4 text-[#8B5E34]" />
+                        {language === 'hi' ? 'B2B थोक खरीद ऑर्डर' : 'B2B Wholesale Buyer Order'}
+                        {order.b2bCompanyName ? ` — ${order.b2bCompanyName}` : ''}
+                      </span>
+                      {order.status === 'Artisan Confirmation Required' && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                          {language === 'hi'
+                            ? 'स्वीकृति आवश्यक: क्या आप यह ऑर्डर स्वीकार या अस्वीकार करना चाहते हैं?'
+                            : 'Action Required: Accept or Reject this B2B Order'}
+                        </span>
+                      )}
+                    </div>
+                    {order.b2bRequirementNote && (
+                      <p className="text-[#6D5843]">
+                        <strong className="text-[#3E2723]">
+                          {language === 'hi' ? 'खरीदार की आवश्यकताएं:' : 'Buyer Specifications:'}
+                        </strong>{' '}
+                        {order.b2bRequirementNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Artisan Rejection Banner */}
+                {order.status === 'Rejected by Artisan' && (
+                  <div className="p-4 bg-red-50/80 border border-red-200 rounded-2xl space-y-1">
+                    <div className="flex items-center justify-between text-xs font-bold text-red-900">
+                      <span className="flex items-center gap-1.5">
+                        <XCircle className="w-4 h-4 text-red-700" />
+                        {language === 'hi' ? 'कारीगर द्वारा अस्वीकृत ऑर्डर' : 'Order Rejected by Artisan'}
+                      </span>
+                      <span className="text-[10px] bg-red-100 text-red-800 px-2 py-0.5 rounded">
+                        {language === 'hi' ? 'डिस्पैच न करें' : 'Do Not Dispatch'}
+                      </span>
+                    </div>
+                    {order.artisanRejectionReason && (
+                      <p className="text-xs text-red-800">
+                        <strong>{language === 'hi' ? 'कारण:' : 'Reason:'}</strong> {order.artisanRejectionReason}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -794,37 +862,107 @@ export const ArtisanOrderManagement: React.FC<ArtisanOrderManagementProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {order.status === 'Artisan Confirmation Required' && (
-                      <>
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            setRejectingOrderId(null);
+                            setRejectReasonInput('');
                             onUpdateOrderStatus(
                               order.id,
-                              order.items.some((i) => i.madeToOrder) ? 'Production Confirmed' : 'Confirmed',
+                              order.items.some((i) => i.madeToOrder) && !order.isB2B ? 'Production Confirmed' : 'Confirmed',
                               order.courierPartner,
-                              'Artisan confirmed production capacity and accepted order.'
-                            )
-                          }
+                              order.isB2B
+                                ? 'Artisan accepted B2B wholesale order and moved to fulfillment & dispatch.'
+                                : 'Artisan confirmed production capacity and accepted order.'
+                            );
+                          }}
                           className="px-4 py-2 text-xs font-bold text-white bg-[#244238] hover:bg-[#1A3129] rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4" />{' '}
-                          {language === 'hi' ? 'ऑर्डर / निर्माण पुष्ट करें' : 'Confirm Order / Production'}
+                          {order.isB2B
+                            ? language === 'hi'
+                              ? 'B2B ऑर्डर स्वीकार करें'
+                              : 'Accept B2B Order'
+                            : language === 'hi'
+                            ? 'ऑर्डर स्वीकार / पुष्ट करें'
+                            : 'Accept / Confirm Order'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateOrderStatus(
-                              order.id,
-                              'Availability Issue',
-                              order.courierPartner,
-                              'Artisan marked workshop capacity unavailable for this item.'
-                            )
-                          }
-                          className="px-3.5 py-2 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-colors cursor-pointer"
-                        >
-                          {language === 'hi' ? 'उपलब्धता समस्या चिह्नित करें' : 'Flag Availability Issue'}
-                        </button>
-                      </>
+
+                        {rejectingOrderId === order.id ? (
+                          <div className="flex flex-wrap items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl p-1.5">
+                            <input
+                              type="text"
+                              value={rejectReasonInput}
+                              onChange={(e) => setRejectReasonInput(e.target.value)}
+                              placeholder={
+                                language === 'hi'
+                                  ? 'अस्वीकृति कारण लिखें (वैकल्पिक)...'
+                                  : 'Reason for rejecting (optional)...'
+                              }
+                              className="px-2.5 py-1 text-xs bg-white border border-red-200 rounded-lg text-[#3E2723] w-52"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateOrderStatus(
+                                  order.id,
+                                  'Rejected by Artisan',
+                                  order.courierPartner,
+                                  rejectReasonInput.trim() ||
+                                    (language === 'hi'
+                                      ? 'कारीगर द्वारा अस्वीकार किया गया।'
+                                      : 'Declined by artisan due to capacity or schedule.')
+                                );
+                                setRejectingOrderId(null);
+                                setRejectReasonInput('');
+                              }}
+                              className="px-3 py-1.5 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-lg cursor-pointer"
+                            >
+                              {language === 'hi' ? 'अस्वीकृति की पुष्टि करें' : 'Confirm Reject'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectingOrderId(null);
+                                setRejectReasonInput('');
+                              }}
+                              className="px-2 py-1 text-xs text-[#6D5843] hover:text-[#3E2723] cursor-pointer"
+                            >
+                              {language === 'hi' ? 'रद्द' : 'Cancel'}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingOrderId(order.id);
+                              setRejectReasonInput('');
+                            }}
+                            className="px-3.5 py-2 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            {language === 'hi' ? 'ऑर्डर अस्वीकार करें' : 'Reject Order'}
+                          </button>
+                        )}
+
+                        {!order.isB2B && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateOrderStatus(
+                                order.id,
+                                'Availability Issue',
+                                order.courierPartner,
+                                'Artisan marked workshop capacity unavailable for this item.'
+                              )
+                            }
+                            className="px-3 py-2 text-xs font-semibold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl transition-colors cursor-pointer"
+                          >
+                            {language === 'hi' ? 'उपलब्धता समस्या' : 'Availability Issue'}
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {(order.status === 'Confirmed' || order.status === 'Production Confirmed' || order.status === 'Order Placed') && (

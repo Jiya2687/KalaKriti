@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ArtisanProfile, Product, Order, ProductReview } from '../types';
+import { ArtisanProfile, Product, Order, OrderStatus, ProductReview } from '../types';
 import { VoiceRecorderModal } from './VoiceRecorderModal';
 import { ArtisanAnnualReport } from './ArtisanAnnualReport';
 import { useLanguage } from '../context/LanguageContext';
@@ -31,6 +31,10 @@ import {
   Play,
   Square,
   Loader2,
+  Building2,
+  CheckCircle2,
+  XCircle,
+  Truck,
 } from 'lucide-react';
 
 interface ArtisanProfileViewProps {
@@ -40,6 +44,14 @@ interface ArtisanProfileViewProps {
   orders?: Order[];
   reviews?: ProductReview[];
   initialTab?: 'report' | 'details';
+  onUpdateOrderStatus?: (
+    orderId: string,
+    newStatus: OrderStatus,
+    courierPartner?: string,
+    note?: string,
+    trackingId?: string
+  ) => void;
+  onOpenOrdersTab?: () => void;
 }
 
 const VOICE_LANG_TO_ISO: Record<string, string> = {
@@ -69,8 +81,12 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
   orders = [],
   reviews = [],
   initialTab = 'report',
+  onUpdateOrderStatus,
+  onOpenOrdersTab,
 }) => {
   const { language } = useLanguage();
+  const [rejectingB2BId, setRejectingB2BId] = useState<string | null>(null);
+  const [b2bRejectReason, setB2bRejectReason] = useState<string>('');
 
   // Read saved draft on mount to survive page refresh
   const getInitialDraft = () => {
@@ -577,8 +593,207 @@ export const ArtisanProfileView: React.FC<ArtisanProfileViewProps> = ({
     }
   };
 
+  const myProductIdSet = new Set(
+    products
+      .filter((p) => p.artisanId === profile.id || p.artisanName === profile.name)
+      .map((p) => p.id)
+  );
+  const pendingB2BOrders = orders.filter(
+    (o) =>
+      o.isB2B &&
+      o.status === 'Artisan Confirmation Required' &&
+      (o.items || []).some(
+        (i) =>
+          i.artisanId === profile.id ||
+          i.artisanName === profile.name ||
+          myProductIdSet.has(i.productId)
+      )
+  );
+  const activeAcceptedB2BOrders = orders.filter(
+    (o) =>
+      o.isB2B &&
+      ['Confirmed', 'Production Confirmed', 'Preparing', 'Ready for Dispatch', 'Shipped', 'In Transit', 'Out for Delivery'].includes(o.status) &&
+      (o.items || []).some(
+        (i) =>
+          i.artisanId === profile.id ||
+          i.artisanName === profile.name ||
+          myProductIdSet.has(i.productId)
+      )
+  );
+
   return (
     <div className="space-y-6">
+      {/* B2B Wholesale Orders Waiting for Artisan Decision */}
+      {(pendingB2BOrders.length > 0 || activeAcceptedB2BOrders.length > 0) && (
+        <div className="p-5 sm:p-6 bg-gradient-to-br from-[#FAF6F0] to-white border-2 border-[#8B5E34]/40 rounded-3xl shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#244238] text-white flex items-center justify-center shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold font-serif text-[#3E2723]">
+                  {language === 'hi'
+                    ? `B2B थोक खरीदार ऑर्डर अनुरोध (${pendingB2BOrders.length} निर्णय लंबित)`
+                    : `B2B Wholesale Buyer Orders (${pendingB2BOrders.length} Awaiting Decision)`}
+                </h3>
+                <p className="text-xs text-[#6D5843]">
+                  {language === 'hi'
+                    ? 'चुनें कि आप B2B ऑर्डर स्वीकार करना चाहते हैं या अस्वीकार। स्वीकार करने के बाद मानक तैयारी और डिस्पैच प्रक्रिया शुरू होती है।'
+                    : 'Choose whether to accept or reject incoming B2B wholesale orders. Accepted orders continue into the standard delivery and dispatch workflow.'}
+                </p>
+              </div>
+            </div>
+
+            {onOpenOrdersTab && (
+              <button
+                type="button"
+                onClick={onOpenOrdersTab}
+                className="px-3.5 py-2 text-xs font-bold text-[#8B5E34] bg-[#FAF9F7] hover:bg-[#F5F1EE] border border-[#E6D5C3] rounded-xl flex items-center gap-1.5 cursor-pointer"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>{language === 'hi' ? 'डिस्पैच और डिलीवरी पर जाएं' : 'Open Dispatch & Delivery'}</span>
+              </button>
+            )}
+          </div>
+
+          {pendingB2BOrders.length > 0 && (
+            <div className="space-y-3">
+              {pendingB2BOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="p-4 bg-white border border-[#E6D5C3] rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs"
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-[#8B5E34]">
+                        {order.orderCode || order.id}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px] border border-amber-200">
+                        {language === 'hi' ? 'स्वीकृति या अस्वीकृति आवश्यक' : 'Accept or Reject Required'}
+                      </span>
+                      {order.b2bCompanyName && (
+                        <span className="font-bold text-[#3E2723]">{order.b2bCompanyName}</span>
+                      )}
+                    </div>
+                    <p className="text-[#3E2723] font-semibold">
+                      {(order.items || [])
+                        .map((i) => `${i.name} × ${i.qty}`)
+                        .join(', ')}{' '}
+                      · <span className="font-serif text-[#8B5E34]">₹{order.totalAmount.toLocaleString('en-IN')}</span>
+                    </p>
+                    {order.shippingDetails && (
+                      <p className="text-[11px] text-[#8C7355]">
+                        {order.shippingDetails.fullName} · {order.shippingDetails.city}, {order.shippingDetails.state} ({order.shippingDetails.pincode})
+                      </p>
+                    )}
+                    {order.b2bRequirementNote && (
+                      <p className="text-[11px] text-[#6D5843] italic">
+                        "{order.b2bRequirementNote}"
+                      </p>
+                    )}
+                  </div>
+
+                  {onUpdateOrderStatus && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRejectingB2BId(null);
+                          setB2bRejectReason('');
+                          onUpdateOrderStatus(
+                            order.id,
+                            'Confirmed',
+                            order.courierPartner,
+                            'Artisan accepted B2B wholesale order from Artisan Profile.'
+                          );
+                        }}
+                        className="px-4 py-2 text-xs font-bold text-white bg-[#244238] hover:bg-[#1A3129] rounded-xl flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{language === 'hi' ? 'ऑर्डर स्वीकार करें' : 'Accept Order'}</span>
+                      </button>
+
+                      {rejectingB2BId === order.id ? (
+                        <div className="flex flex-wrap items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl p-1.5">
+                          <input
+                            type="text"
+                            value={b2bRejectReason}
+                            onChange={(e) => setB2bRejectReason(e.target.value)}
+                            placeholder={language === 'hi' ? 'अस्वीकृति कारण (वैकल्पिक)...' : 'Rejection reason (optional)...'}
+                            className="px-2.5 py-1 text-xs bg-white border border-red-200 rounded-lg text-[#3E2723] w-44"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateOrderStatus(
+                                order.id,
+                                'Rejected by Artisan',
+                                order.courierPartner,
+                                b2bRejectReason.trim() ||
+                                  (language === 'hi'
+                                    ? 'कारीगर द्वारा अस्वीकार किया गया।'
+                                    : 'Declined by artisan workshop.')
+                              );
+                              setRejectingB2BId(null);
+                              setB2bRejectReason('');
+                            }}
+                            className="px-3 py-1.5 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-lg cursor-pointer"
+                          >
+                            {language === 'hi' ? 'अस्वीकार करें' : 'Confirm Reject'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingB2BId(null);
+                              setB2bRejectReason('');
+                            }}
+                            className="px-2 py-1 text-xs text-[#6D5843] cursor-pointer"
+                          >
+                            {language === 'hi' ? 'रद्द' : 'Cancel'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingB2BId(order.id);
+                            setB2bRejectReason('');
+                          }}
+                          className="px-3.5 py-2 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          <span>{language === 'hi' ? 'ऑर्डर अस्वीकार करें' : 'Reject Order'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeAcceptedB2BOrders.length > 0 && pendingB2BOrders.length === 0 && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {language === 'hi'
+                  ? `${activeAcceptedB2BOrders.length} स्वीकृत B2B ऑर्डर वर्तमान में तैयारी/डिस्पैच प्रक्रिया में हैं।`
+                  : `${activeAcceptedB2BOrders.length} accepted B2B wholesale order(s) are active in your delivery & dispatch workflow.`}
+              </span>
+              {onOpenOrdersTab && (
+                <button
+                  type="button"
+                  onClick={onOpenOrdersTab}
+                  className="font-bold underline text-emerald-900 cursor-pointer"
+                >
+                  {language === 'hi' ? 'डिस्पैच स्थिति अपडेट करें →' : 'Manage Dispatch →'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Sub-Tab Navigation Bar */}
       <div className="flex items-center gap-2 border-b border-[#E6D5C3] pb-1 overflow-x-auto">
         <button

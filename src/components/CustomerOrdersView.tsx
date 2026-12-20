@@ -216,7 +216,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       </span>
                       <span
                         className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                          order.status === 'Availability Issue'
+                          order.status === 'Availability Issue' || order.status === 'Cancelled' || order.status === 'Rejected by Artisan'
                             ? 'bg-red-50 text-red-800 border border-red-200'
                             : order.status === 'Artisan Confirmation Required'
                             ? 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -229,6 +229,11 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       >
                         {translateOrderStatus(order.status, language)}
                       </span>
+                      {order.isB2B && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#244238] text-white">
+                          {language === 'hi' ? 'B2B थोक' : 'B2B Wholesale'}
+                        </span>
+                      )}
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FAF9F7] text-[#6D5843] border border-[#E6D5C3]">
                         {translatePaymentStatus(order.paymentStatus, language)}
                       </span>
@@ -334,6 +339,20 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   </div>
                 </div>
 
+                {/* Rejected by Artisan Strip */}
+                {order.status === 'Rejected by Artisan' && (
+                  <div className="p-3 bg-red-50/70 border border-red-200 rounded-xl text-xs text-red-900 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <XCircle className="w-3.5 h-3.5 text-red-700 shrink-0" />
+                      <span className="truncate">
+                        <strong>{language === 'hi' ? 'कारीगर द्वारा अस्वीकृत:' : 'Rejected by Artisan:'}</strong>{' '}
+                        {order.artisanRejectionReason ||
+                          (language === 'hi' ? 'कारीगर इस समय ऑर्डर पूरा करने में असमर्थ हैं।' : 'Artisan declined this wholesale order.')}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {/* Cancellation / Return / Exchange Info Strip */}
                 {order.status === 'Cancelled' && order.cancellationDetails && (
                   <div className="p-3 bg-red-50/70 border border-red-200 rounded-xl text-xs text-red-900 flex items-center justify-between gap-2">
@@ -390,6 +409,10 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       ? language === 'hi'
                         ? 'यह ऑर्डर रद्द किया जा चुका है'
                         : 'This order was cancelled'
+                      : order.status === 'Rejected by Artisan'
+                      ? language === 'hi'
+                        ? 'कारीगर द्वारा अस्वीकृत'
+                        : 'Declined by artisan'
                       : language === 'hi'
                       ? 'डिलीवरी से पहले रद्द करने की सुविधा उपलब्ध'
                       : 'Cancellable prior to delivery'}

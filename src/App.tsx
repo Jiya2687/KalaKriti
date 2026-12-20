@@ -584,7 +584,7 @@ export default function App() {
       }
 
       if (authSession.customerType === 'b2b') {
-        if (requestedView === 'b2b' || requestedView === 'catalog') {
+        if (requestedView === 'b2b' || requestedView === 'catalog' || requestedView === 'my-orders') {
           setActiveView(requestedView);
         } else {
           showToast(
@@ -1069,6 +1069,56 @@ export default function App() {
     );
   };
 
+  // B2B Wholesale Order Placement (always enters Artisan Profile as 'Artisan Confirmation Required' for Accept/Reject)
+  const handleB2BOrderPlaced = (newOrder: Order, catalogSnapshot?: any[]) => {
+    const normalized = normalizeLegacyOrders([newOrder], products).items[0];
+    setOrders((prev) => [normalized, ...prev.filter((o) => o.id !== normalized.id)]);
+
+    if (Array.isArray(catalogSnapshot) && catalogSnapshot.length > 0) {
+      applyCatalogSnapshot(catalogSnapshot);
+    }
+
+    const displayOrderRef = normalized.orderCode || normalized.trackingId;
+    const isHi = language === 'hi';
+    const companyLabel = normalized.b2bCompanyName || normalized.shippingDetails?.fullName;
+    const qtyCount = normalized.items.reduce((s, i) => s + (i.qty || 0), 0);
+
+    const buyerNotification: AppNotification = {
+      id: 'notif_b2b_buyer_' + Date.now(),
+      recipientRole: 'customer',
+      recipientId: normalized.customerId,
+      title: isHi ? '🏢 B2B ऑर्डर दर्ज — कारीगर की स्वीकृति की प्रतीक्षा' : '🏢 B2B Order Placed — Awaiting Artisan Decision',
+      message: isHi
+        ? `आपका B2B ऑर्डर ${displayOrderRef} (${qtyCount} इकाइयाँ) कारीगर प्रोफ़ाइल में स्वीकार या अस्वीकार करने के लिए भेज दिया गया है।`
+        : `Your B2B wholesale order ${displayOrderRef} (${qtyCount} units) has been sent to the artisan profile to accept or reject.`,
+      type: 'order_placed',
+      orderId: normalized.id,
+      timestamp: Date.now(),
+      read: false,
+    };
+
+    const artisanNotification: AppNotification = {
+      id: 'notif_b2b_seller_' + Date.now(),
+      recipientRole: 'artisan',
+      recipientId: normalized.items[0]?.artisanId || artisanProfile.id,
+      title: isHi ? '🏢 नया B2B थोक ऑर्डर — स्वीकार या अस्वीकार करें' : '🏢 New B2B Order — Accept or Reject Required',
+      message: isHi
+        ? `${companyLabel} ने ${qtyCount} × "${normalized.items[0]?.name}" का B2B ऑर्डर (${displayOrderRef}) दिया है। कृपया अपनी कारीगर प्रोफ़ाइल से इसे स्वीकार या अस्वीकार करें।`
+        : `${companyLabel} placed a B2B bulk order (${displayOrderRef}) for ${qtyCount} × "${normalized.items[0]?.name}". Please accept or reject it from your artisan profile.`,
+      type: 'order_received',
+      orderId: normalized.id,
+      timestamp: Date.now() + 10,
+      read: false,
+    };
+
+    setNotifications((prev) => [buyerNotification, artisanNotification, ...prev]);
+    showToast(
+      isHi
+        ? `🏢 B2B ऑर्डर ${displayOrderRef} कारीगर को स्वीकार/अस्वीकार निर्णय के लिए भेजा गया!`
+        : `🏢 B2B Order ${displayOrderRef} sent to artisan for accept/reject decision!`
+    );
+  };
+
   // Customer Cancel Order Handler (Refund initiated ONLY if verified payment was Successful)
   const handleCancelOrder = (orderId: string, reason: string, comments?: string) => {
     const cancelledAt = new Date().toISOString();
@@ -1439,6 +1489,9 @@ export default function App() {
               status: newStatus,
               courierPartner: effectiveCourier || o.courierPartner,
               trackingId: trackingId || o.trackingId,
+              artisanRejectionReason:
+                newStatus === 'Rejected by Artisan' ? note || o.artisanRejectionReason : o.artisanRejectionReason,
+              paymentStatus: newStatus === 'Rejected by Artisan' ? 'Cancelled' : o.paymentStatus,
               trackingTimeline: updatedTimeline,
             };
           })
@@ -1454,6 +1507,9 @@ export default function App() {
                 status: newStatus,
                 courierPartner: effectiveCourier || o.courierPartner,
                 trackingId: trackingId || o.trackingId,
+                artisanRejectionReason:
+                  newStatus === 'Rejected by Artisan' ? note || o.artisanRejectionReason : o.artisanRejectionReason,
+                paymentStatus: newStatus === 'Rejected by Artisan' ? 'Cancelled' : o.paymentStatus,
               }
             : o
         )
@@ -1473,15 +1529,33 @@ export default function App() {
           ? ` (ट्रैकिंग: ${resolvedOrderMeta.trackingId})`
           : ` (Tracking: ${resolvedOrderMeta.trackingId})`
         : '';
+      const isRejected = newStatus === 'Rejected by Artisan';
+      const isAccepted =
+        targetOrder?.status === 'Artisan Confirmation Required' &&
+        (newStatus === 'Confirmed' || newStatus === 'Production Confirmed' || newStatus === 'Accepted by Artisan');
+
       const customerNotif: AppNotification = {
         id: 'notif_cust_status_' + Date.now(),
         recipientRole: 'customer',
         recipientId: resolvedOrderMeta.customerId,
-        title: language === 'hi' ? `🚚 ऑर्डर ${displayRef}: ${statusDisplay}` : `🚚 Order ${displayRef} ${newStatus}`,
-        message:
-          language === 'hi'
-            ? `${artisanProfile.name} द्वारा आपका हस्तनिर्मित ऑर्डर "${statusDisplay}" स्थिति में अपडेट किया गया है। कूरियर: ${courierDisplay}${notifTrack}।`
-            : `Your handmade order has been updated to "${newStatus}" by ${artisanProfile.name}. Courier: ${courierDisplay}${notifTrack}.`,
+        title: isRejected
+          ? language === 'hi'
+            ? `❌ ऑर्डर ${displayRef}: कारीगर द्वारा अस्वीकृत`
+            : `❌ Order ${displayRef} Rejected by Artisan`
+          : isAccepted
+          ? language === 'hi'
+            ? `✅ ऑर्डर ${displayRef}: कारीगर द्वारा स्वीकृत`
+            : `✅ Order ${displayRef} Accepted by Artisan`
+          : language === 'hi'
+          ? `🚚 ऑर्डर ${displayRef}: ${statusDisplay}`
+          : `🚚 Order ${displayRef} ${newStatus}`,
+        message: isRejected
+          ? language === 'hi'
+            ? `${artisanProfile.name} ने ऑर्डर ${displayRef} अस्वीकार कर दिया है।${note ? ` कारण: ${note}` : ''}`
+            : `${artisanProfile.name} declined order ${displayRef}.${note ? ` Reason: ${note}` : ''}`
+          : language === 'hi'
+          ? `${artisanProfile.name} द्वारा आपका हस्तनिर्मित ऑर्डर "${statusDisplay}" स्थिति में अपडेट किया गया है। कूरियर: ${courierDisplay}${notifTrack}।`
+          : `Your handmade order has been updated to "${newStatus}" by ${artisanProfile.name}. Courier: ${courierDisplay}${notifTrack}.`,
         type: newStatus === 'Delivered' ? 'order_delivered' : 'order_dispatched',
         orderId: resolvedOrderMeta.id,
         timestamp: Date.now(),
@@ -2021,6 +2095,11 @@ export default function App() {
           <B2BView
             products={products}
             onOpenProduct={handleSelectProduct}
+            authSession={authSession}
+            orders={orders}
+            savedShippingDetails={savedShippingDetails}
+            onPlaceB2BOrder={handleB2BOrderPlaced}
+            onTrackOrders={() => setActiveView('my-orders')}
           />
         )}
 

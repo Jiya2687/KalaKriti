@@ -911,6 +911,7 @@ export const ORDER_STATUS_HI_MAP: Record<string, string> = {
   'Out for Delivery': 'डिलीवरी के लिए निकला',
   Delivered: 'डिलीवर हो गया',
   Cancelled: 'रद्द किया गया',
+  'Rejected by Artisan': 'कारीगर द्वारा अस्वीकृत',
   'Return Requested': 'वापसी अनुरोधित',
   'Return In Transit': 'वापसी रास्ते में',
   'Returned & Refunded': 'वापस व रिफंड पूर्ण',
@@ -945,6 +946,7 @@ export const PAYMENT_METHOD_HI_MAP: Record<string, string> = {
   UPI_QR: 'सीधा UPI QR',
   RAZORPAY: 'रेज़रपे गेटवे',
   COD: 'कैश ऑन डिलीवरी',
+  'B2B Wholesale Invoice': 'B2B थोक चालान',
 };
 
 export function translatePaymentMethod(method: string | undefined, language: Language): string {

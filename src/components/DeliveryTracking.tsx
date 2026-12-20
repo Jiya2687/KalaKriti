@@ -110,6 +110,8 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
   const isReturnExchangeEligible = order.status === 'Delivered';
 
   const isCancelled = order.status === 'Cancelled';
+  const isRejected = order.status === 'Rejected by Artisan';
+  const isTerminated = isCancelled || isRejected;
   const isReturnActive =
     order.status === 'Return Requested' ||
     order.status === 'Return In Transit' ||
@@ -193,7 +195,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`text-xs uppercase tracking-wider font-bold px-2.5 py-1 rounded-md border ${
-                  isCancelled
+                  isTerminated
                     ? 'bg-red-50 text-red-800 border-red-200'
                     : isReturnActive
                     ? 'bg-amber-50 text-amber-800 border-amber-200'
@@ -204,6 +206,11 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
               >
                 {translateOrderStatus(order.status, language)}
               </span>
+              {order.isB2B && (
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#244238] text-white">
+                  {language === 'hi' ? 'B2B थोक' : 'B2B Wholesale'}
+                </span>
+              )}
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-[#FAF9F7] border border-[#E6D5C3] text-[#3E2723]">
                 {language === 'hi' ? 'भुगतान:' : 'Payment:'} {translatePaymentStatus(order.paymentStatus, language)}
               </span>
@@ -262,7 +269,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
             {order.courierHub && (
               <span className="text-[11px] text-[#6D5843]">{order.courierHub}</span>
             )}
-            {!isCancelled && (
+            {!isTerminated && (
               <span className="text-xs text-[#8B5E34] font-semibold">
                 {t.estimatedArrival}: {order.estimatedDelivery}
               </span>
@@ -271,7 +278,7 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
         </div>
 
         {/* Honest Manual Tracking Mode Notice when live courier API is not configured */}
-        {!order.liveCourierEnabled && !isCancelled && (
+        {!order.liveCourierEnabled && !isTerminated && (
           <div className="p-3 bg-[#FAF9F7] border border-[#E6D5C3] rounded-2xl text-[11px] text-[#6D5843] flex items-center gap-2">
             <Info className="w-4 h-4 text-[#8B5E34] shrink-0" />
             <span>
@@ -366,8 +373,25 @@ export const DeliveryTracking: React.FC<DeliveryTrackingProps> = ({
           </div>
         )}
 
-        {/* Visual Progress Stepper (Only if not cancelled) */}
-        {!isCancelled && (
+        {/* Artisan Rejection Banner */}
+        {isRejected && (
+          <div className="p-4 bg-red-50/70 border border-red-200 rounded-2xl space-y-1.5">
+            <span className="text-xs font-bold text-red-900 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-red-700" />
+              {language === 'hi' ? 'कारीगर द्वारा ऑर्डर अस्वीकार कर दिया गया' : 'Order Rejected by Artisan'}
+            </span>
+            <p className="text-xs text-red-800">
+              <strong>{language === 'hi' ? 'विवरण:' : 'Details:'}</strong>{' '}
+              {order.artisanRejectionReason ||
+                (language === 'hi'
+                  ? 'कारीगर वर्तमान में यह थोक ऑर्डर स्वीकार नहीं कर सके।'
+                  : 'The artisan workshop could not accept this wholesale order.')}
+            </p>
+          </div>
+        )}
+
+        {/* Visual Progress Stepper (Only if not cancelled/rejected) */}
+        {!isTerminated && (
           <div className="py-3">
             <h3 className="text-xs font-bold text-[#3E2723] uppercase tracking-wider mb-6">
               {language === 'hi' ? 'लाइव डिलीवरी चरण' : 'Live Delivery Journey'}

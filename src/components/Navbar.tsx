@@ -224,18 +224,30 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* B2B Portal Indicator */}
+            {/* B2B Portal Indicator & Delivery Tracking */}
             {isCustomer && customerType === 'b2b' && (
-              <button
-                type="button"
-                onClick={() => onNavigate('b2b')}
-                className={`hidden sm:flex items-center gap-1.5 px-3 py-2 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer ${
-                  activeView === 'b2b' ? 'bg-[#3B5434]' : 'bg-[#4A6741]'
-                }`}
-              >
-                <Building2 className="w-4 h-4" />
-                <span>{t.navB2BBulk}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('my-orders')}
+                  className={`p-2 border border-[#E6D5C3] rounded-xl text-[#3E2723] hover:text-[#8B5E34] transition-colors relative shadow-2xs cursor-pointer ${
+                    activeView === 'my-orders' ? 'bg-[#FAF6F0] text-[#8B5E34]' : 'bg-white hover:bg-[#FAF9F7]'
+                  }`}
+                  title={t.navTracking}
+                >
+                  <Truck className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('b2b')}
+                  className={`hidden sm:flex items-center gap-1.5 px-3 py-2 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer ${
+                    activeView === 'b2b' ? 'bg-[#3B5434]' : 'bg-[#4A6741]'
+                  }`}
+                >
+                  <Building2 className="w-4 h-4" />
+                  <span>{t.navB2BBulk}</span>
+                </button>
+              </>
             )}
 
             {/* Notification Bell */}
@@ -299,9 +311,26 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {isCustomer && customerType === 'b2b' && (
-            <span className="text-xs font-bold text-[#4A6741] px-2 py-1 bg-[#FAF6F0] rounded-lg">
-              🏢 {t.roleB2BTitle} {language === 'hi' ? 'थोक' : 'Wholesale'}
-            </span>
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('b2b')}
+                className={`px-3 py-1 rounded-lg shrink-0 font-semibold cursor-pointer ${
+                  activeView === 'b2b' ? 'bg-[#FAF6F0] text-[#4A6741] border border-[#E6D5C3]' : 'text-[#6D5843]'
+                }`}
+              >
+                🏢 {t.roleB2BTitle}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('my-orders')}
+                className={`px-3 py-1 rounded-lg shrink-0 font-semibold cursor-pointer ${
+                  activeView === 'my-orders' ? 'bg-[#FAF9F7] text-[#8B5E34] border border-[#E6D5C3]' : 'text-[#6D5843]'
+                }`}
+              >
+                🚚 {t.navTracking}
+              </button>
+            </>
           )}
 
           {isArtisan && (

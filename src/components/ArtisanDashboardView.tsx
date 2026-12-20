@@ -6,7 +6,7 @@ import { ArtisanProfileView } from './ArtisanProfileView';
 import { AddProductWizard } from './AddProductWizard';
 import { ProductReadyIn30Seconds } from './ProductReadyIn30Seconds';
 import { ArtisanCustomizationManagement } from './ArtisanCustomizationManagement';
-import { Package, Plus, User, Sparkles, Truck, Zap } from 'lucide-react';
+import { Package, Plus, User, Sparkles, Truck, Zap, Building2, CheckCircle2, XCircle } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
 interface ArtisanDashboardViewProps {
@@ -66,8 +66,17 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
     (c) => c.artisanId === profile.id || c.artisanName === profile.name
   );
   const pendingCustomizationsCount = myCustomizations.filter((c) => c.status === 'Pending').length;
+  const pendingB2BOrders = myOrders.filter(
+    (o) => o.isB2B && o.status === 'Artisan Confirmation Required'
+  );
   const totalRevenue = myOrders
-    .filter((o) => o.status !== 'Cancelled' && o.paymentStatus !== 'Failed' && o.paymentStatus !== 'Refunded')
+    .filter(
+      (o) =>
+        o.status !== 'Cancelled' &&
+        o.status !== 'Rejected by Artisan' &&
+        o.paymentStatus !== 'Failed' &&
+        o.paymentStatus !== 'Refunded'
+    )
     .reduce((sum, o) => {
       const artisanLineTotal = (o.items || [])
         .filter((i) => i.artisanId === profile.id || i.artisanName === profile.name || myProductIdSet.has(i.productId))
@@ -206,6 +215,95 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
             <span>{isHi ? '⚡ 30s लिस्टिंग शुरू करें' : '⚡ Start 30s Listing'}</span>
             <span className="text-xs">→</span>
           </button>
+        </div>
+      )}
+
+      {/* B2B Wholesale Orders Pending Artisan Accept / Reject Decision */}
+      {pendingB2BOrders.length > 0 && (
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-[#FAF6F0] to-white border-2 border-[#8B5E34] rounded-3xl shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#244238] text-white flex items-center justify-center shrink-0">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold font-serif text-[#3E2723]">
+                  {isHi
+                    ? `नया B2B थोक ऑर्डर अनुरोध (${pendingB2BOrders.length}) — स्वीकार या अस्वीकार करें`
+                    : `New B2B Wholesale Order Request (${pendingB2BOrders.length}) — Accept or Reject`}
+                </h3>
+                <p className="text-[11px] text-[#6D5843]">
+                  {isHi
+                    ? 'स्वीकार करने पर यही ऑर्डर आगे आपकी तैयारी, कूरियर और डिस्पैच प्रक्रिया में जाएगा।'
+                    : 'Once accepted, the order continues straight into your standard preparation, courier, and dispatch workflow.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className="text-xs font-bold text-[#8B5E34] hover:underline cursor-pointer"
+            >
+              {isHi ? 'प्रोफ़ाइल में देखें →' : 'View in Artisan Profile →'}
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {pendingB2BOrders.map((b2bOrder) => (
+              <div
+                key={b2bOrder.id}
+                className="p-3 bg-white border border-[#E6D5C3] rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-[#3E2723]">
+                    {b2bOrder.orderCode || b2bOrder.id}
+                    {b2bOrder.b2bCompanyName ? ` · ${b2bOrder.b2bCompanyName}` : ''} —{' '}
+                    <span className="text-[#8B5E34] font-serif">
+                      ₹{b2bOrder.totalAmount.toLocaleString('en-IN')}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-[#6D5843]">
+                    {(b2bOrder.items || []).map((i) => `${i.name} × ${i.qty}`).join(', ')}
+                    {b2bOrder.shippingDetails?.city ? ` · ${b2bOrder.shippingDetails.city}` : ''}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateOrderStatus(
+                        b2bOrder.id,
+                        'Confirmed',
+                        b2bOrder.courierPartner,
+                        'Artisan accepted the B2B wholesale order.'
+                      );
+                      setActiveTab('orders');
+                    }}
+                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#244238] hover:bg-[#1A3129] rounded-xl flex items-center gap-1 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{isHi ? 'स्वीकार करें' : 'Accept Order'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateOrderStatus(
+                        b2bOrder.id,
+                        'Rejected by Artisan',
+                        b2bOrder.courierPartner,
+                        isHi ? 'कारीगर द्वारा अस्वीकार किया गया।' : 'Rejected by artisan workshop.'
+                      )
+                    }
+                    className="px-3.5 py-1.5 text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl flex items-center gap-1 cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>{isHi ? 'अस्वीकार करें' : 'Reject Order'}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -400,6 +498,8 @@ export const ArtisanDashboardView: React.FC<ArtisanDashboardViewProps> = ({
           products={products}
           orders={orders}
           reviews={reviews}
+          onUpdateOrderStatus={onUpdateOrderStatus}
+          onOpenOrdersTab={() => setActiveTab('orders')}
         />
       )}
 
